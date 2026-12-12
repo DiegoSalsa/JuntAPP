@@ -72,19 +72,12 @@ export async function POST(request: Request) {
     });
     return NextResponse.json({ success: true, transactionId: batchResult?.[0]?.transaction_id ?? null, status: 'al_dia', periods });
   }
-  const { data: transactionId, error } = parsed.data.action === 'pending'
-    ? await admin.rpc('reverse_manual_household_dues', {
-      p_household_id: target.id,
-      p_junta_id: currentProfile.junta_id,
-      p_periods: periods,
-      p_actor: user.id,
-    })
-    : await admin.rpc('set_manual_household_due', {
-      p_household_id: target.id,
-      p_junta_id: currentProfile.junta_id,
-      p_action: parsed.data.action,
-      p_method: null,
-    });
+  const { data: transactionId, error } = await admin.rpc('reverse_manual_household_dues', {
+    p_household_id: target.id,
+    p_junta_id: currentProfile.junta_id,
+    p_periods: periods,
+    p_actor: user.id,
+  });
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
   return NextResponse.json({ success: true, transactionId, status: 'pendiente' });
 }

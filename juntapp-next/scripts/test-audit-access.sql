@@ -14,7 +14,6 @@ DECLARE
     'record_refunded_member_due(uuid,text)',
     'record_manual_due_payment_batch(uuid,uuid,date[],text,uuid)',
     'reverse_manual_household_dues(uuid,uuid,date[],uuid)',
-    'set_manual_household_due(uuid,uuid,text,text)',
     'upsert_mercadopago_operation(jsonb)',
     'store_mercadopago_junta_account(uuid,bigint,text,text,text,timestamptz,text)',
     'get_mercadopago_junta_account(uuid,text)',
@@ -24,7 +23,9 @@ DECLARE
     'finalize_superadmin_junta_owner(uuid,uuid,text)',
     'assert_mercadopago_connection_actor(uuid,uuid)',
     'connect_mercadopago_junta_account(uuid,uuid,bigint,text,text,text,timestamptz,text)',
-    'disconnect_mercadopago_junta_account(uuid,uuid)'
+    'disconnect_mercadopago_junta_account(uuid,uuid)',
+    'claim_mercadopago_refresh(uuid,uuid,text)',
+    'complete_mercadopago_refresh(uuid,uuid,bigint,text,text,text,timestamptz,text)'
   ];
   public_functions oid[] := ARRAY[
     'public.get_public_website(text)'::regprocedure, 'public.list_public_websites()'::regprocedure
@@ -43,6 +44,9 @@ DECLARE
   ]::oid[];
   routine oid;
 BEGIN
+  IF to_regprocedure('public.set_manual_household_due(uuid,uuid,text,text)') IS NOT NULL THEN
+    RAISE EXCEPTION 'Manual payments still have an implicit-actor entry point';
+  END IF;
   FOREACH signature IN ARRAY server_functions LOOP
     routine := ('public.' || signature)::regprocedure;
     IF has_function_privilege('anon', routine, 'EXECUTE')
@@ -197,4 +201,44 @@ $$;
 RESET ROLE;
 
 SELECT 'database access and superadmin challenge checks passed' AS result;
+
+SET LOCAL ROLE service_role;
+SELECT set_config('request.jwt.claim.role', 'service_role', true);
+SELECT set_config('request.headers', '{"x-juntapp-audit-actor":"33333333-3333-4333-8333-333333333333"}', true);
+DO $$
+DECLARE
+  verified_actor constant uuid := '33333333-3333-4333-8333-333333333333';
+  other_junta constant uuid := '99999999-9999-4999-8999-999999999999';
+  other_home constant uuid := 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  target_junta constant uuid := '11111111-1111-4111-8111-111111111111';
+  target_home constant uuid := '22222222-2222-4222-8222-222222222222';
+  periods date[] := ARRAY[(date_trunc('month', public.current_chile_date()) + interval '10 months')::date];
+  paid record;
+  retry record;
+  reversal bigint;
+BEGIN
+  SELECT * INTO paid FROM public.record_manual_due_payment_batch(target_junta, target_home, periods, 'cash', verified_actor);
+  SELECT * INTO retry FROM public.record_manual_due_payment_batch(target_junta, target_home, periods, 'cash', verified_actor);
+  IF paid.transaction_id IS NULL OR retry.transaction_id IS DISTINCT FROM paid.transaction_id THEN
+    RAISE EXCEPTION 'Repeat payment produced a different transaction';
+  END IF;
+  reversal := public.reverse_manual_household_dues(target_junta, target_home, periods, verified_actor);
+  PERFORM public.reverse_manual_household_dues(target_junta, target_home, periods, verified_actor);
+  IF reversal IS NULL OR (SELECT count(*) FROM public.transactions
+      WHERE id IN (paid.transaction_id, reversal) AND created_by = verified_actor) <> 2 THEN
+    RAISE EXCEPTION 'Manual payment or reversal lost its verified actor';
+  END IF;
+  IF (SELECT count(*) FROM public.administrative_audit_events
+      WHERE junta_id = target_junta AND entity_id = paid.batch_id::text AND actor = verified_actor::text
+      AND operation IN ('dues.manual_payment', 'dues.manual_reversal')) <> 2 THEN
+    RAISE EXCEPTION 'Expected exactly two attributed manual payment audit events';
+  END IF;
+  BEGIN
+    PERFORM public.record_manual_due_payment_batch(other_junta, other_home, periods, 'cash', verified_actor);
+    RAISE EXCEPTION 'An actor outside the junta should be denied';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END;
+$$;
+RESET ROLE;
 ROLLBACK;

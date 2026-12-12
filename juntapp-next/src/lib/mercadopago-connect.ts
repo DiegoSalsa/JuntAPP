@@ -1,4 +1,5 @@
 import 'server-only';
+import { randomUUID } from 'node:crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 type OAuthTokenResponse = {
@@ -69,6 +70,7 @@ async function requestOAuthToken(body: Record<string, unknown>) {
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(body),
     cache: 'no-store',
+    signal: AbortSignal.timeout(10_000),
   });
   const raw = await response.text();
   const result = (raw ? JSON.parse(raw) : {}) as OAuthTokenResponse;
@@ -78,7 +80,7 @@ async function requestOAuthToken(body: Record<string, unknown>) {
   return result;
 }
 
-async function storeAccount(juntaId: string, token: OAuthTokenResponse, actorId?: string) {
+async function storeAccount(juntaId: string, token: OAuthTokenResponse, actorId: string) {
   const encryptionKey = credentialsEncryptionKey();
   const expiresAt = token.expires_in
     ? new Date(Date.now() + token.expires_in * 1000).toISOString()
@@ -92,10 +94,7 @@ async function storeAccount(juntaId: string, token: OAuthTokenResponse, actorId?
     p_expires_at: expiresAt,
     p_encryption_key: encryptionKey,
   };
-  const admin = createAdminClient();
-  const { error } = actorId
-    ? await admin.rpc('connect_mercadopago_junta_account', { ...params, p_actor_id: actorId })
-    : await admin.rpc('store_mercadopago_junta_account', params);
+  const { error } = await createAdminClient().rpc('connect_mercadopago_junta_account', { ...params, p_actor_id: actorId });
   if (error) throw new Error(error.message);
 }
 
@@ -116,32 +115,67 @@ export async function exchangeMercadoPagoAuthorization({ juntaId, actorId, code,
 
 export async function getJuntaMercadoPagoAccount(juntaId: string) {
   const encryptionKey = credentialsEncryptionKey();
-  const { data, error } = await createAdminClient().rpc('get_mercadopago_junta_account', {
+  const admin = createAdminClient();
+  const accountParams = {
     p_junta_id: juntaId,
     p_encryption_key: encryptionKey,
-  });
-  if (error) throw new Error(error.message);
-  const account = (Array.isArray(data) ? data[0] : data) as JuntaMercadoPagoAccount | undefined;
+  };
+  async function readAccount() {
+    const { data, error } = await admin.rpc('get_mercadopago_junta_account', accountParams);
+    if (error) {
+      console.error('[Mercado Pago] Error al leer la conexión.', { juntaId, code: error.code });
+      throw new Error('No fue posible leer la conexión de Mercado Pago.');
+    }
+    return (data?.[0] as JuntaMercadoPagoAccount | undefined) ?? null;
+  }
+
+  const account = await readAccount();
   if (!account) return null;
 
   const expiresSoon = account.expires_at && new Date(account.expires_at).getTime() <= Date.now() + 5 * 60_000;
   if (!expiresSoon) return account;
   if (!account.refresh_token) throw new Error('La autorización de Mercado Pago expiró. Conecta la cuenta nuevamente.');
 
+  const leaseId = randomUUID();
+  const { data: claimed, error: claimError } = await admin.rpc('claim_mercadopago_refresh', {
+    ...accountParams, p_lease_id: leaseId,
+  });
+  if (claimError) throw new Error('No fue posible reservar la renovación de Mercado Pago.', { cause: claimError });
+  const leased = claimed?.[0] as JuntaMercadoPagoAccount | undefined;
+  if (!leased) {
+    // Someone else holds the lease, or the connection changed after the read.
+    for (const delay of [0, 250, 500, 1000]) {
+      if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+      const current = await readAccount();
+      if (!current || !current.expires_at || Date.parse(current.expires_at) > Date.now() + 30_000) return current;
+    }
+    throw new Error('La conexión de Mercado Pago se está renovando. Intenta nuevamente.');
+  }
+
   const { clientId, clientSecret } = oauthConfig();
   const refreshed = await requestOAuthToken({
     client_id: clientId,
     client_secret: clientSecret,
     grant_type: 'refresh_token',
-    refresh_token: account.refresh_token,
+    refresh_token: leased.refresh_token,
   });
-  await storeAccount(juntaId, refreshed);
-  return {
-    ...account,
-    access_token: refreshed.access_token,
-    refresh_token: refreshed.refresh_token ?? account.refresh_token,
-    public_key: refreshed.public_key ?? account.public_key,
-    expires_at: refreshed.expires_in ? new Date(Date.now() + refreshed.expires_in * 1000).toISOString() : null,
-    mercadopago_user_id: refreshed.user_id,
-  };
+  if (String(refreshed.user_id) !== String(leased.mercadopago_user_id)) {
+    throw new Error('La renovación de Mercado Pago devolvió una cuenta distinta.');
+  }
+  const { data: completed, error: completeError } = await admin.rpc('complete_mercadopago_refresh', {
+    ...accountParams,
+    p_lease_id: leaseId,
+    p_mercadopago_user_id: refreshed.user_id,
+    p_access_token: refreshed.access_token,
+    p_refresh_token: refreshed.refresh_token ?? null,
+    p_public_key: refreshed.public_key ?? null,
+    p_expires_at: refreshed.expires_in ? new Date(Date.now() + refreshed.expires_in * 1000).toISOString() : null,
+  });
+  if (completeError) throw new Error('No fue posible guardar la renovación de Mercado Pago.', { cause: completeError });
+
+  const current = await readAccount();
+  if (!completed && current?.expires_at && Date.parse(current.expires_at) <= Date.now()) {
+    throw new Error('La conexión de Mercado Pago cambió durante la renovación. Intenta nuevamente.');
+  }
+  return current;
 }

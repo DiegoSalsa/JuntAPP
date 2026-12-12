@@ -44,11 +44,12 @@ const memberB = token('authenticated', officialB);
 
 const sensitivePaths = [
   'create_due_payment_batch', 'claim_due_batch_checkout', 'complete_due_batch_checkout',
-  'record_manual_due_payment_batch', 'reverse_manual_household_dues', 'set_manual_household_due',
+  'record_manual_due_payment_batch', 'reverse_manual_household_dues',
   'record_approved_due_payment_batch', 'record_refunded_due_payment_batch',
   'record_approved_member_due', 'record_refunded_member_due', 'record_due_provider_receipt',
   'store_mercadopago_junta_account', 'get_mercadopago_junta_account',
   'connect_mercadopago_junta_account', 'disconnect_mercadopago_junta_account',
+  'claim_mercadopago_refresh', 'complete_mercadopago_refresh',
   'upsert_mercadopago_operation', 'superadmin_member_counts', 'superadmin_due_summary',
   'superadmin_treasury_summary', 'consume_rate_limit', 'issue_superadmin_challenge',
   'verify_superadmin_challenge', 'redeem_superadmin_challenge', 'record_superadmin_operation',
@@ -64,6 +65,7 @@ for (const jwt of [null, memberA, memberB]) {
 }
 const serverSchema = await call('/', service);
 assert.equal(serverSchema.status, 200);
+assert.ok(!serverSchema.data.paths['/rpc/set_manual_household_due']);
 for (const routine of sensitivePaths) assert.ok(serverSchema.data.paths[`/rpc/${routine}`], routine);
 
 for (const [jwt, own, foreign] of [[memberA, juntaA, juntaB], [memberB, juntaB, juntaA]]) {
@@ -164,4 +166,51 @@ assert.equal(sql(`BEGIN;
   WHERE has_function_privilege(role, 'public.validation_acl_probe()', 'EXECUTE');
   ROLLBACK;`).split(/\r?\n/).find((line) => /^\d+$/.test(line)), '0');
 
-console.log('Real PostgREST: role routes, tenant RLS, entitlement, checkout/payment/refund concurrency, OTP concurrency, limits, audit events and default ACL checked.');
+// Local credentials and merchant ID, with concurrent RPCs through real PostgREST.
+const encryptionKey = randomUUID();
+const merchant = 990001;
+const accountParams = { p_junta_id: juntaA, p_encryption_key: encryptionKey };
+const storeProvider = (access) => call('/rpc/store_mercadopago_junta_account', service, {
+  ...accountParams, p_mercadopago_user_id: merchant, p_access_token: access,
+  p_refresh_token: 'synthetic-refresh', p_public_key: 'synthetic-public',
+  p_expires_at: new Date(Date.now() - 60_000).toISOString(),
+});
+const claimProvider = (id) => call('/rpc/claim_mercadopago_refresh', service, { ...accountParams, p_lease_id: id });
+const completeProvider = (id, owner = merchant) => call('/rpc/complete_mercadopago_refresh', service, {
+  ...accountParams, p_lease_id: id, p_mercadopago_user_id: owner,
+  p_access_token: 'synthetic-renewed', p_refresh_token: null, p_public_key: null,
+  p_expires_at: new Date(Date.now() + 3600_000).toISOString(),
+});
+const getProvider = () => call('/rpc/get_mercadopago_junta_account', service, accountParams);
+assert.equal((await storeProvider('synthetic-original')).status, 204);
+const leases = Array.from({ length: 8 }, () => randomUUID());
+const claims = await Promise.all(leases.map(claimProvider));
+assert.ok(claims.every(({ status }) => status === 200));
+assert.equal(claims.filter(({ data }) => data.length === 1).length, 1);
+const winningLease = leases[claims.findIndex(({ data }) => data.length === 1)];
+assert.deepEqual(await completeProvider(winningLease, merchant + 1), { status: 200, data: false });
+assert.deepEqual(await completeProvider(winningLease), { status: 200, data: true });
+assert.deepEqual(await completeProvider(winningLease), { status: 200, data: false });
+const renewed = (await getProvider()).data[0];
+assert.equal(renewed.access_token, 'synthetic-renewed');
+assert.equal(renewed.refresh_token, 'synthetic-refresh');
+assert.equal(renewed.public_key, 'synthetic-public');
+
+assert.equal((await storeProvider('synthetic-before-reconnect')).status, 204);
+const staleLease = randomUUID();
+assert.equal((await claimProvider(staleLease)).data.length, 1);
+assert.equal((await storeProvider('synthetic-reconnected')).status, 204);
+assert.deepEqual(await completeProvider(staleLease), { status: 200, data: false });
+assert.equal((await getProvider()).data[0].access_token, 'synthetic-reconnected');
+
+const expiredLease = randomUUID();
+assert.equal((await claimProvider(expiredLease)).data.length, 1);
+sql(`UPDATE public.mercadopago_junta_accounts SET refresh_lease_until=now()-interval '1 second' WHERE junta_id='${juntaA}'`);
+const leaseBeforeDelete = randomUUID();
+assert.equal((await claimProvider(leaseBeforeDelete)).data.length, 1);
+assert.deepEqual(await completeProvider(expiredLease), { status: 200, data: false });
+sql(`DELETE FROM public.mercadopago_junta_accounts WHERE junta_id='${juntaA}'`);
+assert.deepEqual(await completeProvider(leaseBeforeDelete), { status: 200, data: false });
+assert.deepEqual(await getProvider(), { status: 200, data: [] });
+
+console.log('Real PostgREST: roles, tenant RLS, entitlement, checkout/payment/refund, OTP and OAuth concurrency, audit events and default ACL checked.');

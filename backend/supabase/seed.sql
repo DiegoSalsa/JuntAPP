@@ -1,5 +1,6 @@
 -- Local development data
 -- Development seed users receive random passwords; use Supabase admin tooling to set local credentials.
+SELECT set_config('request.jwt.claim.role', 'service_role', false);
 
 INSERT INTO public.juntas (id, name, slug, address, comuna, region, invite_code, subscription_status, subscription_price)
 VALUES (
@@ -13,6 +14,25 @@ VALUES (
     'authorized',
     14990
 );
+
+-- Authorize the local demo users before Auth consumes the invitations.
+INSERT INTO public.member_invitations (junta_id, email, rut)
+SELECT 'd5089e9f-9694-4d87-8d26-384196c80000', demo.email, demo.rut
+FROM (VALUES
+    ('admin@juntapp.cl', '12.345.678-9'),
+    ('luis.munoz@correo.cl', '8.122.904-7'),
+    ('maria.ramirez@correo.cl', '14.341.203-K'),
+    ('pedro.soto@correo.cl', '9.403.220-4'),
+    ('vecino.demo@juntapp.cl', '171234565'),
+    ('tomas.demo@juntapp.cl', '182345679'),
+    ('ana.demo@juntapp.cl', '193456782'),
+    ('juan.demo@juntapp.cl', '204567891'),
+    ('carolina.demo@juntapp.cl', '155678909'),
+    ('diego.demo@juntapp.cl', '16678901K'),
+    ('elena.demo@juntapp.cl', '137890127'),
+    ('roberto.demo@juntapp.cl', '148901236'),
+    ('directiva.demo@juntapp.cl', '126543212')
+) AS demo(email, rut);
 
 -- Creating auth users fires handle_new_user(), which validates DEMO26 and creates profiles.
 INSERT INTO auth.users (
@@ -151,12 +171,23 @@ WHERE id = 'd5089e9f-9694-4d87-8d26-384196c80018';
 
 -- One current-period charge for the shared Los Pinos household. Both demo
 -- neighbors become current through the same address-level payment.
-SELECT public.set_manual_household_due(
-    (SELECT household_id FROM public.profiles WHERE email = 'vecino.demo@juntapp.cl'),
+DO $$
+DECLARE
+  actor_id constant uuid := 'd5089e9f-9694-4d87-8d26-384196c80001';
+  previous_subject text := current_setting('request.jwt.claim.sub', true);
+  previous_headers text := current_setting('request.headers', true);
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', actor_id::text, true);
+  PERFORM set_config('request.headers', jsonb_build_object('x-juntapp-audit-actor', actor_id)::text, true);
+  PERFORM public.record_manual_due_payment_batch(
     'd5089e9f-9694-4d87-8d26-384196c80000',
-    'paid',
-    'transfer'
-);
+    (SELECT household_id FROM public.profiles WHERE email = 'vecino.demo@juntapp.cl'),
+    ARRAY[date_trunc('month', public.current_chile_date())::date], 'transfer', actor_id
+  );
+  PERFORM set_config('request.jwt.claim.sub', coalesce(previous_subject, ''), true);
+  PERFORM set_config('request.headers', coalesce(previous_headers, ''), true);
+END;
+$$;
 
 INSERT INTO public.transactions (junta_id, type, description, amount, date, created_by)
 VALUES

@@ -34,13 +34,16 @@ const neighbors = [
   { email: 'roberto.demo@juntapp.cl', name: 'Roberto Contreras Silva', rut: rutFrom('14890123'), address: 'Cno. El Sol N° 72', phone: '+56 9 2100 1008' },
 ];
 
-const env = readEnv(path.resolve('.env.local'));
+const env = readEnv(path.resolve(process.env.JUNTAPP_FIXTURE_ENV_FILE ?? '.env.test.local'));
+if (new URL(env.NEXT_PUBLIC_SUPABASE_URL).hostname === 'iilheaxyeniewpuwmkrt.supabase.co') {
+  throw new Error('Las cuentas demo requieren un Supabase aislado de producción.');
+}
 const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
 const { data: demoAdmin, error: adminError } = await admin.from('profiles')
-  .select('junta_id, juntas(invite_code, subscription_status)')
+  .select('id, junta_id, juntas(invite_code, subscription_status)')
   .eq('email', 'admin@juntapp.cl')
   .single();
 if (adminError || !demoAdmin) throw adminError ?? new Error('No existe la cuenta administradora demo.');
@@ -147,15 +150,20 @@ try {
 }
 
 const paidHouseholdId = losPinosMembers[0].household_id;
-const { error: paymentError } = await admin.rpc('set_manual_household_due', {
+const period = `${new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7)}-01`;
+const payingAdmin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
+  auth: { persistSession: false, autoRefreshToken: false },
+  global: { headers: { 'x-juntapp-audit-actor': demoAdmin.id } },
+});
+const { error: paymentError } = await payingAdmin.rpc('record_manual_due_payment_batch', {
   p_household_id: paidHouseholdId,
   p_junta_id: demoAdmin.junta_id,
-  p_action: 'paid',
+  p_periods: [period],
   p_method: 'transfer',
+  p_actor: demoAdmin.id,
 });
 if (paymentError) throw paymentError;
 
-const period = `${new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7)}-01`;
 const [{ data: dues, error: duesError }, { data: paidMembers, error: paidMembersError }, { data: households, error: householdsError }] = await Promise.all([
   admin.from('member_dues').select('id, household_id, status, amount').eq('household_id', paidHouseholdId).eq('period', period),
   admin.from('profiles').select('email, cuota_status').eq('household_id', paidHouseholdId),
