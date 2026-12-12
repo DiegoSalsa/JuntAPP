@@ -44,15 +44,20 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const accountLimit = await rateLimit(`superadmin-code-request-account:${parsed.data.email}`, 5, 15 * 60_000);
+  if (!accountLimit.allowed) {
+    return NextResponse.json({ message: genericMessage }, { headers: { 'Cache-Control': 'no-store' } });
+  }
   const delivery = await requestSuperadminLoginCode(parsed.data.email);
+  if (delivery.status === 'cooldown') {
+    return NextResponse.json({ message: genericMessage }, { headers: { 'Cache-Control': 'no-store' } });
+  }
   const challengeToken = delivery.status === 'sent' ? delivery.challengeToken : null;
 
-  if (delivery.status === 'not_configured' || delivery.status === 'provider_error') {
+  if (delivery.status === 'not_configured' || delivery.status === 'provider_error' || delivery.status === 'storage_error') {
     const response = NextResponse.json(
       {
-        error: delivery.status === 'not_configured'
-          ? 'El servicio de correo no está configurado. Revisa RESEND_API_KEY en producción.'
-          : 'Resend rechazó el envío del código. Revisa el remitente o los logs de producción.',
+        error: 'No fue posible enviar el código de acceso. Intenta nuevamente.',
       },
       {
         status: 503,

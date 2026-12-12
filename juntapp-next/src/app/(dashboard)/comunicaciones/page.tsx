@@ -13,20 +13,22 @@ export default async function ComunicacionesPage() {
 
   if (!user) redirect('/login');
 
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from('profiles')
     .select('*')
     .eq('id', user.id)
     .single();
 
+  if (profileError) throw new Error('No fue posible cargar tu perfil.', { cause: profileError });
   if (!profile) redirect('/login');
 
-  const { data: announcements } = await supabase
+  const { data: announcements, error: announcementsError } = await supabase
     .from('announcements')
     .select('*')
     .eq('junta_id', profile.junta_id)
     .order('date', { ascending: false })
     .order('created_at', { ascending: false });
+  if (announcementsError) throw new Error('No fue posible cargar las comunicaciones.', { cause: announcementsError });
 
   return <ComunicacionesClient announcements={announcements ?? []} currentProfile={profile} />;
 }

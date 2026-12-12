@@ -1,0 +1,50 @@
+firma,prod_PUBLIC,prod_anon,prod_authenticated,prod_service_role,local_PUBLIC,local_anon,local_authenticated,local_service_role
+"assert_due_manual_actor(p_junta_id uuid, p_actor uuid)",false,false,false,true,false,false,false,true
+"assign_profile_household_from_address()",true,true,true,true,false,false,false,true
+"board_contacts(p_junta_id uuid)",false,true,true,true,false,false,true,true
+"capture_monthly_due_rate()",false,false,false,true,false,false,false,true
+"cast_anonymous_vote(p_poll_id uuid, p_option_id text)",false,true,true,true,false,false,true,true
+"claim_due_batch_checkout(p_batch_id uuid, p_resolved_preference_id text)",false,false,false,true,false,false,false,true
+"complete_due_batch_checkout(p_batch_id uuid, p_attempt integer, p_preference_id text, p_url text, p_expires_at timestamp with time zone)",false,false,false,true,false,false,false,true
+"consume_member_invitation(p_junta_id uuid, p_email text, p_rut text, p_auth_user_id uuid)",false,false,false,true,false,false,false,true
+"consume_rate_limit(p_key text, p_limit integer, p_window_seconds integer)",false,false,true,true,false,false,false,true
+"create_due_payment_batch(p_junta_id uuid, p_household_id uuid, p_periods date[], p_request_key text, p_created_by uuid)",false,true,true,true,false,false,false,true
+"current_junta_id()",false,true,true,true,false,false,true,true
+"current_user_board_position()",false,true,true,true,false,false,true,true
+"current_user_role()",false,true,true,true,false,false,true,true
+"due_amount_for_period(p_junta_id uuid, p_period date)",false,false,false,true,false,false,false,true
+"enforce_normalized_household_address()",true,true,true,true,false,false,false,true
+"get_mercadopago_junta_account(p_junta_id uuid, p_encryption_key text)",false,true,true,true,false,false,false,true
+"get_public_website(p_slug text)",false,true,true,true,false,true,true,true
+"handle_new_user()",true,true,true,true,false,false,false,true
+"has_poll_participated(p_poll_id uuid)",false,true,true,true,false,false,true,true
+"is_active_member()",false,true,true,true,false,false,true,true
+"junta_due_history(p_household_ids uuid[], p_offset integer, p_limit integer)",false,true,true,true,false,false,true,false
+"junta_due_household_counts(p_junta_id uuid, p_period date)",false,true,true,true,false,false,true,true
+"junta_has_secretary()",false,true,true,true,false,false,true,true
+"junta_roster_page(p_period date, p_search text, p_role text, p_position text, p_due text, p_offset integer, p_limit integer)",false,true,true,true,false,false,true,false
+"list_public_websites()",false,true,true,true,false,true,true,true
+"poll_overview()",false,true,true,true,false,false,true,true
+"poll_results(p_poll_id uuid)",false,true,true,true,false,false,true,true
+"prepare_manual_treasury_transaction()",true,true,true,true,false,false,false,true
+"protect_junta_server_fields()",true,true,true,true,false,false,false,true
+"protect_profile_admin_fields()",true,true,true,true,false,false,false,true
+"protect_profile_board_fields()",true,true,true,true,false,false,false,true
+"record_approved_due_payment_batch(p_batch_id uuid, p_payment_id text, p_paid_at timestamp with time zone)",false,true,true,true,false,false,false,true
+"record_approved_member_due(p_due_id uuid, p_payment_id text, p_paid_at timestamp with time zone)",false,true,true,true,false,false,false,true
+"record_due_provider_receipt(p_batch_id uuid, p_due_id uuid, p_payment_id text, p_paid_at timestamp with time zone, p_refund boolean)",false,false,false,true,false,false,false,true
+"record_manual_due_payment_batch(p_junta_id uuid, p_household_id uuid, p_periods date[], p_method text, p_actor uuid)",false,true,true,true,false,false,false,true
+"record_refunded_due_payment_batch(p_batch_id uuid, p_payment_id text)",false,true,true,true,false,false,false,true
+"record_refunded_member_due(p_due_id uuid, p_payment_id text)",false,true,true,true,false,false,false,true
+"refresh_household_due_status(p_household_id uuid)",false,false,false,true,false,false,false,true
+"reverse_manual_household_dues(p_junta_id uuid, p_household_id uuid, p_periods date[], p_actor uuid)",false,false,false,true,false,false,false,true
+"set_manual_household_due(p_household_id uuid, p_junta_id uuid, p_action text, p_method text)",false,true,true,true,false,false,false,true
+"store_mercadopago_junta_account(p_junta_id uuid, p_mercadopago_user_id bigint, p_access_token text, p_refresh_token text, p_public_key text, p_expires_at timestamp with time zone, p_encryption_key text)",false,true,true,true,false,false,false,true
+"superadmin_due_summary(p_from_date timestamp with time zone)",false,true,true,true,false,false,false,true
+"superadmin_member_counts()",false,true,true,true,false,false,false,true
+"superadmin_treasury_summary(p_from_date date, p_to_date date)",false,true,true,true,false,false,false,true
+"sync_auth_email_to_profile()",true,true,true,true,false,false,false,true
+"treasury_expense_breakdown(p_junta_id uuid, p_from_date date, p_to_date date, p_type text, p_source text)",false,true,true,true,false,false,true,true
+"treasury_monthly_summary(p_junta_id uuid, p_from_date date, p_to_date date, p_type text, p_source text)",false,true,true,true,false,false,true,true
+"treasury_summary(p_junta_id uuid, p_from_date date, p_to_date date, p_type text, p_source text)",false,true,true,true,false,false,true,true
+"upsert_mercadopago_operation(p_values jsonb)",false,false,false,true,false,false,false,true

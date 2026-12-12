@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getJuntaMercadoPagoAccount } from '@/lib/mercadopago-connect';
 import { rateLimit } from '@/lib/rate-limit';
+import { juntaHasActiveAccess } from '@/lib/junta-billing';
 
 const requestSchema = z.object({
   periods: z.array(z.string().regex(/^\d{4}-\d{2}-01$/)).min(1).max(12),
@@ -42,7 +43,7 @@ export async function POST(request: Request) {
   const periods = [...new Set(parsed.data.periods)].sort();
   const { data: profile } = await supabase
     .from('profiles')
-    .select('id, junta_id, household_id, name, email, address, membership_status, juntas(id, name)')
+    .select('id, junta_id, household_id, email, membership_status, juntas(id, subscription_plan, subscription_status, billing_mode, trial_ends_at)')
     .eq('id', user.id)
     .eq('membership_status', 'active')
     .single();
@@ -50,8 +51,11 @@ export async function POST(request: Request) {
   if (!profile || !junta || !profile.household_id) {
     return NextResponse.json({ error: 'Tu cuenta no tiene un domicilio activo asociado.' }, { status: 403 });
   }
+  if (!juntaHasActiveAccess(junta) || !['juntapp', 'juntapp_web'].includes(junta.subscription_plan)) {
+    return NextResponse.json({ error: 'La suscripción vigente debe incluir la gestión de cuotas.' }, { status: 403 });
+  }
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(user.id);
   const baseRequestKey = `checkout:${periods.join(',')}`;
   const { data: priorBatch } = await admin.from('due_payment_batches')
     .select('status').eq('junta_id', profile.junta_id).eq('household_id', profile.household_id)
@@ -152,8 +156,7 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         items: [{
           id: `due-batch-${batch.id}`,
-          title: `Cuotas vecinales (${periods.length} períodos) — ${junta.name}`,
-          description: `Cuotas del domicilio ${profile.address}: ${periods.map((period) => period.slice(0, 7)).join(', ')}`,
+          title: `Cuotas vecinales (${periods.length} períodos)`,
           quantity: 1,
           currency_id: 'CLP',
           unit_price: Number(batch.total_amount),

@@ -52,7 +52,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const admin = createAdminClient();
+    const admin = createAdminClient(user.id);
     const { error: authorizationError } = await admin.from('member_invitations').insert({ junta_id: profile.junta_id, email: parsed.data.email.toLowerCase(), rut: cleanRUT(parsed.data.rut), created_by: user.id });
     if (authorizationError) return NextResponse.json({ error: authorizationError.message }, { status: 400 });
     const { data, error } = await admin.auth.admin.generateLink({

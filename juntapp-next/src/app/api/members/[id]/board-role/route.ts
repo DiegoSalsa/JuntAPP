@@ -35,7 +35,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     .single();
   if (!actor) return NextResponse.json({ error: 'No encontramos tu perfil.' }, { status: 403 });
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(user.id);
   const { data: target } = await admin
     .from('profiles')
     .select('id, junta_id, role, board_position, name')

@@ -4,7 +4,13 @@ JuntAPP es una aplicacion web disenada para la gestion y transparencia de las Ju
 
 El diseno visual sigue las directrices del manual de identidad de Chile con un esquema de colores azul institucional y rojo calido, aplicando un diseno con tipografias de alta legibilidad, controles accesibles de facil interaccion y total compatibilidad para dispositivos moviles y usuarios de la tercera edad.
 
-## Arquitectura del Proyecto
+## Aplicación actual
+
+El proyecto `junt-app` de Vercel se compila desde [`juntapp-next/`](juntapp-next/README.md) con Node.js 24. Las migraciones de Supabase están en [`backend/supabase/migrations/`](backend/supabase/migrations/).
+
+## Arquitectura del prototipo histórico
+
+`frontend/` conserva el prototipo Vite y `vercel.json` en la raíz contiene su configuración de despliegue. La aplicación actual usa `juntapp-next/vercel.json`.
 
 El proyecto esta estructurado como una aplicacion modular dividida en dos componentes principales:
 

@@ -78,12 +78,12 @@ async function requestOAuthToken(body: Record<string, unknown>) {
   return result;
 }
 
-async function storeAccount(juntaId: string, token: OAuthTokenResponse) {
+async function storeAccount(juntaId: string, token: OAuthTokenResponse, actorId?: string) {
   const encryptionKey = credentialsEncryptionKey();
   const expiresAt = token.expires_in
     ? new Date(Date.now() + token.expires_in * 1000).toISOString()
     : null;
-  const { error } = await createAdminClient().rpc('store_mercadopago_junta_account', {
+  const params = {
     p_junta_id: juntaId,
     p_mercadopago_user_id: token.user_id,
     p_access_token: token.access_token,
@@ -91,11 +91,15 @@ async function storeAccount(juntaId: string, token: OAuthTokenResponse) {
     p_public_key: token.public_key ?? null,
     p_expires_at: expiresAt,
     p_encryption_key: encryptionKey,
-  });
+  };
+  const admin = createAdminClient();
+  const { error } = actorId
+    ? await admin.rpc('connect_mercadopago_junta_account', { ...params, p_actor_id: actorId })
+    : await admin.rpc('store_mercadopago_junta_account', params);
   if (error) throw new Error(error.message);
 }
 
-export async function exchangeMercadoPagoAuthorization({ juntaId, code, codeVerifier, origin }: { juntaId: string; code: string; codeVerifier?: string; origin?: string }) {
+export async function exchangeMercadoPagoAuthorization({ juntaId, actorId, code, codeVerifier, origin }: { juntaId: string; actorId: string; code: string; codeVerifier?: string; origin?: string }) {
   const { clientId, clientSecret } = oauthConfig();
   const token = await requestOAuthToken({
     client_id: clientId,
@@ -106,7 +110,7 @@ export async function exchangeMercadoPagoAuthorization({ juntaId, code, codeVeri
     ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
     ...(process.env.MERCADOPAGO_OAUTH_TEST_MODE === 'true' ? { test_token: true } : {}),
   });
-  await storeAccount(juntaId, token);
+  await storeAccount(juntaId, token, actorId);
   return token;
 }
 

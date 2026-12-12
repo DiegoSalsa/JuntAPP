@@ -10,6 +10,7 @@ BEGIN;
 CREATE OR REPLACE FUNCTION public.current_chile_date() RETURNS DATE
 LANGUAGE sql STABLE AS $$ SELECT DATE '2026-10-14'; $$;
 SELECT set_config('request.jwt.claim.role', 'service_role', true);
+SELECT set_config('request.jwt.claim.sub', '61111111-1111-4111-8111-111111111111', true);
 ALTER TABLE auth.users DISABLE TRIGGER USER;
 INSERT INTO auth.users(id,email,raw_user_meta_data,raw_app_meta_data,aud,role,created_at,updated_at)
 VALUES

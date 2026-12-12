@@ -19,7 +19,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   if (!currentProfile || currentProfile.role !== 'dirigente') {
     return NextResponse.json({ error: 'Solo la directiva puede eliminar vecinos.' }, { status: 403 });
   }
-  const admin = createAdminClient();
+  const admin = createAdminClient(user.id);
   const { data: target } = await admin.from('profiles').select('id, junta_id, role, name').eq('id', targetId).maybeSingle();
   if (!target || target.junta_id !== currentProfile.junta_id) return NextResponse.json({ error: 'Vecino no encontrado en tu junta.' }, { status: 404 });
   if (target.role !== 'vecino') return NextResponse.json({ error: 'Los cargos de directiva deben administrarse antes de eliminar esa cuenta.' }, { status: 409 });

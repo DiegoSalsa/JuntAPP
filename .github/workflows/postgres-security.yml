@@ -2,8 +2,11 @@ name: PostgreSQL security validation
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
   push:
     branches:
+      - main
       - 'mejoras/**'
 
 permissions:
@@ -50,6 +53,36 @@ jobs:
           set -o pipefail
           npm run test:dues:db 2>&1 | tee postgres-security.log
           grep -q 'DUE_TEST_DB_RESULT=PASSED isolated_database=true' postgres-security.log
+      - name: Run PostgREST and revocable session checks
+        working-directory: juntapp-next
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql "$DUE_TEST_DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c 'CREATE DATABASE juntapp_restored'
+          export AUDIT_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/juntapp_restored
+          psql "$AUDIT_DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -f scripts/test-due-payment-batches-setup.sql
+          for migration in ../backend/supabase/migrations/*.sql; do
+            psql "$AUDIT_DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -1 -f "$migration"
+          done
+          psql "$AUDIT_DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -f scripts/test-due-payment-batches.sql
+          psql "$AUDIT_DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "CREATE ROLE juntapp_api LOGIN NOINHERIT PASSWORD 'postgres'; GRANT anon, authenticated, service_role TO juntapp_api;"
+
+          tools_dir=$(mktemp -d)
+          archive="$tools_dir/postgrest.tar.xz"
+          curl --fail --silent --show-error --location --output "$archive" \
+            https://github.com/PostgREST/postgrest/releases/download/v16.8/postgrest-v16.8-linux-static-x86-64.tar.xz
+          echo "b71a3d14938c9539d04080d14ecfb21bf2ee010feb8f20261abd38eabcaf2fac  $archive" | sha256sum -c
+          tar -xf "$archive" -C "$tools_dir"
+          export PGRST_DB_URI=postgresql://juntapp_api:postgres@127.0.0.1:5432/juntapp_restored
+          export PGRST_DB_SCHEMAS=public PGRST_DB_ANON_ROLE=anon PGRST_SERVER_HOST=127.0.0.1 PGRST_SERVER_PORT=55476
+          export PGRST_JWT_SECRET=$(openssl rand -hex 32)
+          export AUDIT_POSTGREST_JWT_SECRET="$PGRST_JWT_SECRET"
+          "$tools_dir/postgrest" >postgrest-security.log 2>&1 &
+          postgrest_pid=$!
+          trap 'kill "$postgrest_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:55476/ >/dev/null
+          npm run test:security:postgrest
+          npm run test:security:superadmin-live
       - name: Publish database test summary
         if: always()
         working-directory: juntapp-next

@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Solo la directiva puede registrar pagos manuales.' }, { status: 403 });
   }
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(user.id);
   const { data: target } = await admin.from('households').select('id, junta_id').eq('id', parsed.data.householdId).maybeSingle();
   if (!target || target.junta_id !== currentProfile.junta_id) {
     return NextResponse.json({ error: 'Domicilio no encontrado en tu junta.' }, { status: 404 });

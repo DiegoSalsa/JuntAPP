@@ -1,6 +1,7 @@
 import { currentChileBillingPeriodStart } from '@/lib/billing-period';
 import { createClient } from '@/lib/supabase/server';
 import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
 import type { Profile } from '@/lib/types';
 import SociosClient from '@/components/dashboard/socios/SociosClient';
 
@@ -14,16 +15,20 @@ type DueHistoryRow = { household_id: string; period: string; status: string; amo
 export default async function SociosPage({ searchParams }: { searchParams: Promise<{ page?: string; q?: string; role?: string; position?: string; due?: string }> }) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect('/login');
 
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from('profiles')
     .select('*, juntas(*)')
-    .eq('id', user!.id)
+    .eq('id', user.id)
     .single();
+  if (profileError || !profile) throw new Error('No fue posible cargar tu perfil.', { cause: profileError });
 
   const params = await searchParams;
-  const page = Math.max(1, Number(params.page ?? '1') || 1);
   const pageSize = 50;
+  const requestedPage = Number(params.page ?? '1');
+  const maxPage = Math.floor(2_147_483_647 / pageSize) + 1;
+  const page = Number.isSafeInteger(requestedPage) && requestedPage >= 1 && requestedPage <= maxPage ? requestedPage : 1;
   const from = (page - 1) * pageSize;
   const search = String(params.q ?? '').replace(/[%,_(),]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
   const role = params.role === 'dirigente' || params.role === 'vecino' ? params.role : '';
@@ -40,16 +45,32 @@ export default async function SociosPage({ searchParams }: { searchParams: Promi
 
   // Filtering, exact counts and pagination happen in one tenant-scoped RPC.
   // This avoids loading every due or household row into the request.
-  const { data: rosterRows } = isDirigente ? await supabase.rpc('junta_roster_page', {
+  const rosterFilters = {
     p_period: period,
     p_search: search || null,
     p_role: role || null,
     p_position: position || null,
     p_due: due || null,
-    p_offset: from,
     p_limit: pageSize,
-  }) : { data: [] };
+  };
+  const { data: rosterRows, error: rosterError } = isDirigente
+    ? await supabase.rpc('junta_roster_page', { ...rosterFilters, p_offset: from })
+    : { data: [], error: null };
+  if (rosterError) throw new Error('No fue posible cargar el padrón.', { cause: rosterError });
   const rosterPage = (rosterRows ?? []) as RosterRow[];
+  if (isDirigente && page > 1 && !rosterPage.length) {
+    const { data: firstRow, error } = await supabase.rpc('junta_roster_page', {
+      ...rosterFilters, p_offset: 0, p_limit: 1,
+    });
+    if (error) throw new Error('No fue posible contar los socios del padrón.', { cause: error });
+    const lastPage = Math.max(1, Math.ceil(Number(firstRow?.[0]?.total_count ?? 0) / pageSize));
+    const targetPage = Math.min(lastPage, page - 1);
+    const query = new URLSearchParams({ page: String(targetPage) });
+    for (const [key, value] of [['q', search], ['role', role], ['position', position], ['due', due]]) {
+      if (value) query.set(key, value);
+    }
+    redirect(`/socios?${query.toString()}`);
+  }
   const roster: Profile[] = isDirigente
     ? rosterPage
     : ((boardContacts ?? []) as Array<Partial<Profile>>).map((contact) => ({
@@ -76,7 +97,7 @@ export default async function SociosPage({ searchParams }: { searchParams: Promi
         p_offset: offset,
         p_limit: historyPageSize,
       });
-      if (error) break;
+      if (error) throw new Error('No fue posible cargar el historial de cuotas.', { cause: error });
       const rows = (data ?? []) as DueHistoryRow[];
       dueHistory.push(...rows);
       const total = Number(rows[0]?.total_count ?? dueHistory.length);
