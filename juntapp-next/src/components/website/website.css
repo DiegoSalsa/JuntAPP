@@ -22,7 +22,7 @@
 .site-brand > span:last-child { display: grid; gap: 3px; }
 .site-brand small { font-size: 9px; font-weight: 700; letter-spacing: .13em; }
 .site-brand strong { font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
-.site-brand img, .site-monogram { width: 44px; height: 44px; flex: 0 0 44px; object-fit: contain; }
+.site-brand img, .site-brand-mark, .site-monogram { width: 44px; height: 44px; flex: 0 0 44px; object-fit: contain; }
 .site-monogram { display: grid; place-items: center; background: var(--site-primary); color: var(--site-on-primary); font: 500 19px/1 Georgia, serif; border-radius: 50% 50% 8px 50%; }
 .site-desktop-nav { margin-left: auto; display: flex; gap: 25px; align-items: center; }
 .site-desktop-nav a { font-size: 12px; font-weight: 600; padding: 10px 0; border-bottom: 1px solid transparent; }
@@ -114,6 +114,8 @@
 .community-site .site-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 22px; padding: 32px var(--site-gutter); background: var(--site-primary); color: var(--site-on-primary); }
 .site-footer-brand { display: flex; align-items: center; gap: 12px; font-size: 13px; max-width: 45%; }
 .site-footer > span, .site-footer > small { font-size: 10px; }
+.site-footer-juntapp { display: inline-flex; align-items: center; gap: 8px; }
+.site-footer-juntapp img { width: 86px; height: auto; }
 .site-footer a:hover { text-decoration: underline; text-underline-offset: 4px; }
 
 /* Manual carousel: neighbors can read each image without an automatic advance. */
@@ -271,7 +273,7 @@
   .site-brand { max-width: calc(100% - 84px); }
   .site-brand small { font-size: 8px; }
   .site-brand strong { font-size: 13px; }
-  .site-brand img, .site-monogram { width: 38px; height: 38px; flex-basis: 38px; }
+  .site-brand img, .site-brand-mark, .site-monogram { width: 38px; height: 38px; flex-basis: 38px; }
   .community-site .site-desktop-nav { display: none; }
   .site-mobile-menu { display: block; position: static; flex-shrink: 0; }
   .site-mobile-menu summary { display: flex; gap: 8px; align-items: center; justify-content: center; min-height: 44px; padding: 8px; list-style: none; font-size: 11px; cursor: pointer; }

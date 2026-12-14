@@ -58,6 +58,7 @@ try {
   await page.locator('.site-hero-actions').getByRole('link',{name:'Pagar cuota',exact:true}).click();
   await page.waitForURL(payment);
   await page.getByRole('heading',{name:'Elige tu domicilio'}).waitFor();
+  assert.equal(await page.getByRole('img',{name:'JuntAPP',exact:true}).getAttribute('src'),'/brand/logo-horizontal.svg');
   await page.getByLabel('Calle y número').fill('72 Arrayanes');
   await page.getByRole('button',{name:address,exact:true}).click();
   await page.getByRole('heading',{name:address,exact:true}).waitFor();

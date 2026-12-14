@@ -141,7 +141,7 @@ for(const [org,portalClient] of [[mirador,president],[estero,estate]]){
       newsTitle:'Noticias y comunicados',news:'Entérate de lo que estamos haciendo en el barrio.',
       newsItems:[{id:'1',title:'La sede abre sus puertas los jueves',summary:'Acércate a actualizar tus datos o a conversar con la directiva.',date:'2026-12-10',category:'Comunicado',image:photo(org,'actividad-demo.jpg')},
       {id:'2',title:'Entrega del resumen de caja',summary:'Ya puedes revisar el resumen de ingresos y egresos en Transparencia.',date:'2026-12-08',category:'Transparencia',image:''}]},
-    theme:{primary:'#24483c',accent:'#edac68',background:'#f8f6ee',text:'#20332b'},logo_url:null,hero_image_url:photo(org,'portada-demo.jpg'),
+    theme:{primary:'#031636',accent:'#ff6b00',background:'#fffaf0',text:'#172033'},logo_url:null,hero_image_url:photo(org,'portada-demo.jpg'),
     draft_hero_image_url:photo(org,'borrador-demo.jpg'),
     draft_content:{title:'SOLO PARA EDICIÓN',newsItems:[{title:'Borrador privado',summary:'Nota interna pendiente de revisión.',image:photo(org,'borrador-demo.jpg')}]},
     gallery:[photo(org,'actividad-demo.jpg')]}),'publicar versión de ejemplo');

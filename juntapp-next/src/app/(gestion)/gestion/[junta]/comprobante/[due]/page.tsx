@@ -1,3 +1,4 @@
+import BrandLogo from '@/components/brand/BrandLogo';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
@@ -20,7 +21,7 @@ export default async function ReceiptPage({ params }: {params:Promise<{junta:str
   if (error||!data) notFound();
   const doc = data as Receipt;
   const date = new Intl.DateTimeFormat('es-CL',{dateStyle:'long',timeStyle:'short',timeZone:'America/Santiago'}).format(new Date(doc.paid_at));
-  return <main className="g-chooser pilot-receipt">
+  return <main className="g-chooser pilot-receipt"><BrandLogo className="g-chooser-logo" />
     <div className="g-tools-actions pilot-no-print"><Link href={'/gestion/'+junta+'?s=cuotas'}>Volver a Tesorería</Link><PrintReceipt/></div>
     <section className="g-surface g-record">
       <div className="g-surface-head"><h1>Comprobante de cuota</h1></div>

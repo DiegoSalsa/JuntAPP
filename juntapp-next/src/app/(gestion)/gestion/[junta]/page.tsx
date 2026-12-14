@@ -1,3 +1,4 @@
+import BrandLogo from '@/components/brand/BrandLogo';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
@@ -197,7 +198,7 @@ export default async function GestionPage({params,searchParams}:{params:Promise<
   return <div className="g-shell">
     <a className="g-skip" href="#gestion-contenido">Ir a contenido</a>
     <aside className="g-sidebar">
-      <Link className="g-brand" href="/gestion"><span className="g-brand-logo">J</span><span>JuntAPP</span></Link>
+      <Link className="g-brand" href="/gestion"><BrandLogo className="g-brand-logo" dark /></Link>
       <div className="g-junta"><strong>{mandate.name}</strong><span>{roleLabel(mandate.position)}</span></div>
       <nav aria-label="Gestión de la junta">
         {accessible.map(item=><Link key={item.key} href={root+'?s='+item.key} aria-current={tab?.key===item.key?'page':undefined}><Icon kind={item.icon}/>{item.label}</Link>)}

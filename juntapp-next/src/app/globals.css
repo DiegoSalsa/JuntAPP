@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+:root {
+  --juntapp-navy: #031636;
+  --juntapp-orange: #ff6b00;
+  --juntapp-paper: #f7f6f0;
+}
+
 /* The public Swiss theme is attached to <body> on the rest of JuntAPP.
    Superadmin owns a separate visual system and must not inherit its broad
    typography selectors. */

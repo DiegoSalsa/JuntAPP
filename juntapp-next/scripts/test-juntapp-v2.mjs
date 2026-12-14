@@ -273,8 +273,9 @@ try {
       .map(element => element.className || element.tagName),
   }));
   assert.ok(panelLayout.document <= panelLayout.viewport, JSON.stringify(panelLayout));
-  assert.equal(await page.locator('.g-junta strong').evaluate(element=>getComputedStyle(element).color),'rgb(240, 246, 239)');
+  assert.equal(await page.locator('.g-junta strong').evaluate(element=>getComputedStyle(element).color),'rgb(3, 22, 54)');
   assert.equal(await page.locator('h1').evaluate(element=>getComputedStyle(element).textTransform),'none');
+  assert.ok(await page.getByRole('link',{name:'JuntAPP',exact:true}).getByRole('img',{name:'JuntAPP'}).evaluate(image=>image.complete&&image.naturalWidth>0));
   await page.screenshot({path:resolve(artifact,'06-panel-movil.png')});
   console.log('V2_WEBKIT_MOBILE=PASSED portal y panel sin desborde de la página.');
 }finally{await ios.close();}

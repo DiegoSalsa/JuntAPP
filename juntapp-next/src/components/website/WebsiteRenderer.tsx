@@ -4,6 +4,8 @@ import type { CSSProperties } from 'react';
 import { FaFacebookF, FaInstagram, FaWhatsapp } from 'react-icons/fa6';
 import { FiArrowDown, FiArrowUpRight, FiCalendar, FiHeart, FiMapPin, FiUsers } from 'react-icons/fi';
 import { normalizeWebsiteContent, normalizeWebsiteTheme, readableColor, websiteImageUrl, websiteSocialUrl, WEBSITE_TEMPLATES, type WebsiteContent, type WebsiteTemplate, type WebsiteTheme } from '@/lib/website';
+import BrandLogo from '@/components/brand/BrandLogo';
+import BrandMark from '@/components/brand/BrandMark';
 import GalleryCarousel from './GalleryCarousel';
 import MobileSiteMenu from './MobileSiteMenu';
 import NeighborhoodArt from './NeighborhoodArt';
@@ -70,7 +72,7 @@ export default function WebsiteRenderer(props: WebsiteRendererProps) {
   return <div className={`community-site template-${template} ${hero ? 'has-hero-image' : 'no-hero-image'}`} data-template={template} style={style}>
     <a className="site-skip-link" href="#contenido">Ir al contenido</a>
     <header className="site-header" id="inicio">
-      <a className="site-brand" href="#inicio" aria-label={`Inicio de ${name}`}>{logo ? <img src={logo} alt={`Logo de ${name}`} /> : <span className="site-monogram">{monogram}</span>}<span><small>JUNTA DE VECINOS</small><strong>{name}</strong></span></a>
+      <a className="site-brand" href="#inicio" aria-label={`Inicio de ${name}`}>{logo ? <img src={logo} alt={`Logo de ${name}`} /> : (props.portal ? <BrandMark className="site-brand-mark" size={44} /> : <span className="site-monogram">{monogram}</span>)}<span><small>JUNTA DE VECINOS</small><strong>{name}</strong></span></a>
       <nav className="site-desktop-nav" aria-label="Navegación principal">{navigation.map(([href, label]) => <a href={href} key={href}>{label}</a>)}</nav>
       <MobileSiteMenu items={paymentUrl ? [[paymentUrl,'Pagar cuota'],...navigation] : navigation} />
     </header>
@@ -87,6 +89,6 @@ export default function WebsiteRenderer(props: WebsiteRendererProps) {
         return <section id={anchor} key={kind}><h2>{label}</h2>{entries.length?entries.map(item=><article key={item.id}><h3>{item.title}</h3>{item.event_on&&<time dateTime={item.event_on}>{newsDate(item.event_on)}</time>}{item.body&&<p>{item.body}</p>}{item.has_file&&<a href={'/api/portal/documento/'+item.id}>Descargar documento público (PDF)</a>}</article>):<p>No hay contenido publicado en esta sección.</p>}</section>;
       })}</div>}
     </main>
-    <footer className="site-footer"><a className="site-footer-brand" href="#inicio"><span className="site-small-monogram">{monogram}</span><strong>{name}</strong></a><span>Hecho para nuestra comunidad.</span><small><a href="/" target="_blank" rel="noopener noreferrer">Creado con JuntAPP</a> · <a href="https://www.purocode.com/" target="_blank" rel="noopener noreferrer">PuroCode</a></small></footer>
+    <footer className="site-footer"><a className="site-footer-brand" href="#inicio"><span className="site-small-monogram">{monogram}</span><strong>{name}</strong></a><span>Hecho para nuestra comunidad.</span><small><a href="/" className="site-footer-juntapp" target="_blank" rel="noopener noreferrer"><span>Creado con</span><BrandLogo dark /></a></small></footer>
   </div>;
 }

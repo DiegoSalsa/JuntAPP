@@ -1,30 +1,30 @@
-.pay-demo{min-height:100vh;background:#f2f1eb;padding:56px 20px;color:#102539;font-family:system-ui,sans-serif}
-.pay-demo article{max-width:560px;margin:auto;background:#fff;border:1px solid #e3e6e2;border-top:4px solid #dc8541;padding:clamp(22px,5vw,44px)}
-.pay-demo header{margin:28px 0;border-bottom:1px solid #e3e6e2;padding-bottom:20px}
-.pay-demo header p:first-child{color:#53655e;font-size:.86rem;font-weight:650}
-.pay-demo h1{font-size:clamp(2rem,5vw,2.8rem);letter-spacing:-.045em;margin:.25em 0;color:#102539;line-height:1.1}
-.pay-demo h2{font-size:1.4rem}.pay-demo p{line-height:1.55}.pay-back{text-decoration:underline;color:#345b53;font-weight:650}
+.pay-demo{min-height:100vh;background:var(--juntapp-paper);padding:48px 20px;color:var(--juntapp-navy);font-family:'Montserrat',system-ui,sans-serif}
+.pay-demo article{max-width:560px;margin:auto;background:#fff;border:2px solid var(--juntapp-navy);box-shadow:5px 5px 0 var(--juntapp-orange);padding:clamp(18px,5vw,38px)}
+.pay-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px}.pay-logo{width:148px;height:auto}.pay-demo header{margin:24px 0;border-bottom:1px solid #d4dfec;padding-bottom:18px}
+.pay-demo header p:first-child{color:#47576e;font-size:.86rem;font-weight:650}
+.pay-demo h1{font-size:clamp(2rem,5vw,2.8rem);letter-spacing:-.045em;margin:.25em 0;color:var(--juntapp-navy);line-height:1.1}
+.pay-demo h2{font-size:1.4rem}.pay-demo p{line-height:1.55}.pay-back{text-decoration:underline;color:var(--juntapp-navy);font-weight:650}
 .pay-flow form,.pay-flow fieldset{display:grid;gap:12px}.pay-flow summary{cursor:pointer}
-.pay-flow button{background:#163b3a;border:0;border-radius:6px;color:white;padding:12px 18px;min-height:44px;width:100%;font-weight:700;cursor:pointer;margin-top:10px}
-.pay-flow button:disabled{opacity:.55;cursor:default}.pay-flow fieldset{border:0;padding:8px 0;margin:12px 0}
-.pay-flow fieldset label{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px;min-height:48px;border-bottom:1px solid #eef0ee}
-.pay-flow legend{font-weight:680}.pay-total{display:flex;justify-content:space-between;gap:8px;padding:14px;background:#f3f6f3}
+.pay-flow button{background:var(--juntapp-navy);border:1px solid var(--juntapp-navy);border-radius:4px;color:white;padding:12px 18px;min-height:44px;width:100%;font-weight:700;cursor:pointer;margin-top:10px}
+.pay-flow button:hover:not(:disabled){box-shadow:2px 2px 0 var(--juntapp-orange)}.pay-flow button:disabled{opacity:.55;cursor:default}.pay-flow fieldset{border:0;padding:8px 0;margin:12px 0}
+.pay-flow fieldset label{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px;min-height:48px;border-bottom:1px solid #e8eef7}
+.pay-flow legend{font-weight:680}.pay-total{display:flex;justify-content:space-between;gap:8px;padding:14px;background:#f0f6ff}
 .pay-error,.pay-success{padding:12px;border-left:3px solid}.pay-error{color:#932c2c;background:#fff0ec}.pay-success{color:#206440;background:#eaf7ed}
-.pay-demo :focus-visible{outline:3px solid #b86728;outline-offset:3px}
-.pay-demo-label{display:inline-flex;margin:6px 0 0;padding:3px 9px;border-radius:4px;background:#edf3ed;color:#315349;font-size:.85rem;font-weight:650}
+.pay-demo :focus-visible{outline:3px solid #ad4300;outline-offset:3px}
+.pay-demo-label{display:inline-flex;margin:6px 0 0;padding:3px 9px;border-radius:4px;background:#fff2e5;color:#9a3900;font-size:.85rem;font-weight:650}
 .pay-address h2,.pay-selection h2{margin:0 0 14px}
 .pay-address form{gap:6px}
 .pay-address form label{font-weight:650;font-size:.92rem}
-.pay-address input{width:100%;font:inherit;color:#102539;border:1px solid #80968d;border-radius:6px;padding:11px 12px;min-height:46px}
-.pay-address small{display:block;color:#53655e;margin-top:9px}
+.pay-address input{width:100%;font:inherit;color:var(--juntapp-navy);border:1px solid #889ab2;border-radius:6px;padding:11px 12px;min-height:46px}
+.pay-address small{display:block;color:#47576e;margin-top:9px}
 .pay-address-results{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:6px}
-.pay-flow .pay-address-results button{margin:0;display:flex;justify-content:space-between;align-items:center;gap:12px;background:#f4f6f1;border:1px solid #d7e0d9;color:#153d32;text-align:left;padding:10px 12px;min-height:46px}
-.pay-flow .pay-address-results button:hover{background:#e6efe6;border-color:#8ba89a}
+.pay-flow .pay-address-results button{margin:0;display:flex;justify-content:space-between;align-items:center;gap:12px;background:#f0f6ff;border:1px solid #d4dfec;color:var(--juntapp-navy);text-align:left;padding:10px 12px;min-height:46px}
+.pay-flow .pay-address-results button:hover{background:#e3edfc;border-color:#889ab2}
 .pay-selection{display:flex;align-items:flex-start;flex-wrap:wrap;justify-content:space-between;gap:4px 14px;margin-bottom:16px}
 .pay-selection h2{margin:0}
-.pay-flow .pay-text-button{width:auto;background:transparent;border:0;color:#31584c;padding:5px 0;margin:0;font-size:.88rem;text-align:left;text-decoration:underline;text-underline-offset:3px}
+.pay-flow .pay-text-button{width:auto;background:transparent;border:0;color:var(--juntapp-navy);padding:5px 0;margin:0;font-size:.88rem;text-align:left;text-decoration:underline;text-underline-offset:3px}
 .pay-other-periods{margin:8px 0 14px}
-.pay-other-periods summary{color:#31584c;font-weight:650;min-height:42px;display:list-item;padding:8px 0}
-.pay-address-notice{color:#40564c;margin:12px 0}
+.pay-other-periods summary{color:var(--juntapp-navy);font-weight:650;min-height:42px;display:list-item;padding:8px 0}
+.pay-address-notice{color:#47576e;margin:12px 0}
 .pay-visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-@media(max-width:520px){.pay-demo{padding:18px 12px}.pay-demo header{margin:20px 0}.pay-selection .pay-text-button{min-height:36px}}
+@media(max-width:520px){.pay-demo{padding:14px 15px 20px 11px}.pay-logo{width:126px}.pay-demo header{margin:18px 0}.pay-selection .pay-text-button{min-height:36px}}

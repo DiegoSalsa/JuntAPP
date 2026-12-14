@@ -5,7 +5,7 @@ import { uuidPattern } from '@/lib/junta-v2';
 import { gridArgs, monthLabel, sourceLabel, states, treasuryQuery, type Grid } from '@/lib/pilot-treasury';
 
 const cap = 2000;
-const heading = (value:string) => ({value,fontWeight:'bold' as const,backgroundColor:'#17483C',textColor:'#FFFFFF'});
+const heading = (value:string) => ({value,fontWeight:'bold' as const,backgroundColor:'#031636',textColor:'#FFFFFF'});
 const amount = (value:number) => ({value,format:'"$"#,##0'});
 
 export async function GET(request:NextRequest) {
