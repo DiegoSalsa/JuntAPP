@@ -63,6 +63,14 @@ npm ci --no-audit
 if [[ ! -f "$JUNTAPP_DEMO_FIXTURE" ]]; then
   node scripts/seed-juntapp-v2.mjs
 fi
+# Only enroll the two verified synthetic organizations from this loopback fixture.
+node -e "
+  const f=require(process.env.JUNTAPP_DEMO_FIXTURE);
+  for(const entry of [f.org,f.other]){
+    if(!/^[a-f0-9-]{36}$/.test(entry.junta_id)) throw Error('ID fixture inválido');
+    process.stdout.write(\"INSERT INTO juntapp_private.guest_sandbox_juntas VALUES ('\"+entry.junta_id+\"') ON CONFLICT DO NOTHING;\n\");
+  }
+" | psql "$DB_URL" -Xq -v ON_ERROR_STOP=1
 printf 'Stack local: %s\nEstado privado: %s\nPanel: %s/login?destino=gestion\n' "$stack" "$state" "$NEXT_PUBLIC_APP_URL"
 npm run build
 exec npm run start -- -H 127.0.0.1 -p "$port"

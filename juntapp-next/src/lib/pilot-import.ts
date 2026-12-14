@@ -1,7 +1,7 @@
 export type Cell = string | number | boolean | Date | null;
 export type Sheet = { sheet: string; data: Cell[][] };
 export type RosterField = 'name' | 'registration_number' | 'rut' | 'address' | 'unit' | 'joined_on' | 'email' | 'phone';
-export type RosterRow = Record<RosterField, string> & { row: number; skip?: boolean; distinct?: boolean };
+export type RosterRow = Record<RosterField, string> & { row: number; skip?: boolean; distinct?: boolean; source_fields?: Record<string,string> };
 export type Mapping = Record<RosterField, number>;
 export type HistoryMonth = { period: string; paid: boolean | null };
 export type HistoryRow = {
@@ -9,7 +9,7 @@ export type HistoryRow = {
   paid_total: number | null; pending_total: number | null; paid_count: number | null; skip?: boolean;
 };
 export type ImportIssue = { row: number; name: string; status: 'new' | 'existing' | 'skip' | 'error'; errors: string[]; warnings: string[] };
-export type ImportReport = { rows: ImportIssue[]; errors: number; warnings: number; summary: Record<string, number>; batch?: string; repeated?: boolean };
+export type ImportReport = { rows: ImportIssue[]; errors: number; warnings: number; summary: Record<string, number>; batch?: string; repeated?: boolean; review?: string };
 
 export const fields: Record<RosterField, string> = {
   name: 'Nombre completo', registration_number: 'Número de inscripción', rut: 'RUT',
@@ -50,7 +50,22 @@ export function rosterHeader(rows: Cell[][]) {
     return score > best.score ? { index, score } : best;
   }, { index: 0, score: 0 });
 }
-export function parseRoster(rows: Cell[][], header: number, mapping: Mapping): RosterRow[] {
+const legacyHeaders = {
+  edad: ['edad'], edad_actualizada: ['edad actualizada','edad actual'],
+  estado_civil: ['estado civil'], ocupacion: ['profesion','ocupacion','profesion u ocupacion'],
+  registro_firma: ['registro de firma','registro firma','firma','reg firma'],
+};
+
+export function rosterSourceColumns(headers: Cell[] = []) {
+  const names = headers.map(key);
+  return Object.entries(legacyHeaders).flatMap(([field, aliases]) => {
+    const index = names.findIndex(name => aliases.includes(name));
+    return index >= 0 ? [{ field, index, label: String(headers[index]) }] : [];
+  });
+}
+
+export function parseRoster(rows: Cell[][], header: number, mapping: Mapping, keepSource = false): RosterRow[] {
+  const fromSource = keepSource ? rosterSourceColumns(rows[header]) : [];
   const active = Object.values(mapping).filter(index => index >= 0);
   if (mapping.name < 0 || active.length !== new Set(active).size) {
     throw new Error('Selecciona la columna de nombre y asigna cada columna a un solo campo.');
@@ -60,7 +75,11 @@ export function parseRoster(rows: Cell[][], header: number, mapping: Mapping): R
     const values = Object.fromEntries(Object.entries(mapping).map(([field, column]) => [field, text(line[column])])) as Record<RosterField, string>;
     const date = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(values.joined_on);
     if (date) values.joined_on = [date[3], date[2].padStart(2,'0'), date[1].padStart(2,'0')].join('-');
-    return [{ ...values, row: header + index + 2 }];
+    const source = Object.fromEntries(fromSource.flatMap(({ field, index }) => {
+      const item = text(line[index]);
+      return item ? [[field,item]] : [];
+    }));
+    return [{ ...values, row: header + index + 2, ...(Object.keys(source).length ? {source_fields:source} : {}) }];
   });
 }
 

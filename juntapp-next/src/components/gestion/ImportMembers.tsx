@@ -1,4 +1,5 @@
 'use client';
+import { checkSpreadsheetArchive } from '@/lib/spreadsheet-archive';
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -35,6 +36,7 @@ export default function ImportMembers({junta}:{junta:string}){
           if(file.size>2_000_000)throw new Error('El archivo debe pesar menos de 2 MB.');
           let sheet:unknown[][];
           if(file.name.toLowerCase().endsWith('.xlsx')){
+            await checkSpreadsheetArchive(file);
             const {readSheet}=await import('read-excel-file/browser');
             sheet=await readSheet(file);
           }else if(file.name.toLowerCase().endsWith('.csv'))sheet=readCsv(await file.text());

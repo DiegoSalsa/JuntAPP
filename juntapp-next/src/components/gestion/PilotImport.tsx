@@ -1,10 +1,11 @@
 'use client';
 
 import { useState } from 'react';
+import { checkSpreadsheetArchive } from '@/lib/spreadsheet-archive';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { csvCell, readCsv } from '@/lib/directory-csv';
-import { fields, historyHeader, historyRate, parseHistory, parseRoster, rosterHeader, rosterMapping,
+import { fields, historyHeader, historyRate, parseHistory, parseRoster, rosterHeader, rosterMapping, rosterSourceColumns,
   type HistoryRow, type ImportReport, type Mapping, type RosterField, type RosterRow, type Sheet } from '@/lib/pilot-import';
 
 export type Batch = { id: string; kind: 'roster' | 'dues'; source: string; created_at: string; summary: Record<string, number> };
@@ -32,6 +33,7 @@ export default function PilotImport({ junta, roster, dues, batches, initialMode 
   const [rate, setRate] = useState('');
   const [corrections, setCorrections] = useState<Record<number, Correction>>({});
   const [report, setReport] = useState<ImportReport | null>(null);
+  const [keepSource, setKeepSource] = useState(false);
   const [reviewed, setReviewed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -42,6 +44,7 @@ export default function PilotImport({ junta, roster, dues, batches, initialMode 
   const [acknowledged, setAcknowledged] = useState(false);
   const router = useRouter();
   const rows = sheets[sheet]?.data ?? [];
+  const sourceColumns = rosterSourceColumns(rows[header]);
   const visible = report?.rows.filter(row => observations==='all' || (observations==='errors' ? row.errors.length : row.warnings.length)) ?? [];
 
   function invalidate() {
@@ -56,6 +59,7 @@ export default function PilotImport({ junta, roster, dues, batches, initialMode 
     setHeader(at);
     setRate(String(historyRate(data, at) ?? ''));
     setMapping(rosterMapping(data[at]));
+    setKeepSource(false);
     setCorrections({});
     setReport(null);
     setSelected(null);
@@ -79,9 +83,13 @@ export default function PilotImport({ junta, roster, dues, batches, initialMode 
         book=[{sheet:'CSV',data:readCsv(contents,1000)}];
       }
       else if (/\.xlsx$/i.test(file.name)) {
+        await checkSpreadsheetArchive(file);
         const { default: readWorkbook } = await import('read-excel-file/browser');
         book = await readWorkbook(file);
       } else throw new Error('Selecciona un archivo .xlsx o .csv.');
+      if (!book.length || book.length > 8 || book.some(tab => tab.data.length > 1050 || tab.data.some(line => line.length > 80))) {
+        throw new Error('La planilla admite hasta 8 hojas, 1.050 filas por hoja y 80 columnas.');
+      }
       setFileName(file.name.slice(0, 160));
       setSheets(book);
       resetSelection(book, sheetSelection(book, mode), mode);
@@ -96,7 +104,7 @@ export default function PilotImport({ junta, roster, dues, batches, initialMode 
     setError('');
     try {
       const historical = mode === 'dues' ? parseHistory(rows, header, Number(rate)) : null;
-      const input = (historical?.source ?? parseRoster(rows, header, mapping)).map(row => ({...row,...corrections[row.row]}));
+      const input = (historical?.source ?? parseRoster(rows, header, mapping, keepSource)).map(row => ({...row,...corrections[row.row]}));
       if (!input.length || input.length > 1000) throw new Error('La importación admite de 1 a 1.000 filas con datos.');
       const parseIssues = historical?.problems.filter(issue => !corrections[issue.row]?.skip) ?? [];
       if (parseIssues.length) {
@@ -111,7 +119,7 @@ export default function PilotImport({ junta, roster, dues, batches, initialMode 
       const args = { p_junta:junta,p_source:fileName,p_rows:input,p_apply:apply };
       const { data, error: failed } = mode === 'roster'
         ? await client.rpc('pilot_import_roster',args)
-        : await client.rpc('pilot_import_dues',{...args,p_rate:Number(rate)});
+        : await client.rpc('pilot_import_dues',{...args,p_rate:Number(rate),p_review:apply ? report?.review : undefined});
       if (failed) {
         if (failed.code === '22023') throw new Error(failed.message);
         if (failed.code === '42501') throw new Error('Tu cargo no autoriza esta importación.');
@@ -200,6 +208,10 @@ export default function PilotImport({ junta, roster, dues, batches, initialMode 
             </div>
           </details> : <label>Cuota mensual de la fuente (CLP)<input type="number" min={500} max={1000000} step={1}
             value={rate} onChange={event=>{setRate(event.target.value);invalidate();}}/></label>}
+          {mode==='roster' && sourceColumns.length>0 && <label className="g-checkbox">
+            <input type="checkbox" checked={keepSource} onChange={event=>{setKeepSource(event.target.checked);invalidate();}} />
+            Conservar como datos históricos los campos {sourceColumns.map(item=>item.label).join(', ')}
+          </label>}
           <button type="button" className="g-button" onClick={()=>void run(false)}>{busy ? 'Revisando…' : 'Revisar planilla'}</button>
         </>}
       </fieldset>
