@@ -19,6 +19,7 @@ function newsDate(value: string, short = false) {
 
 export default function WebsiteRenderer(props: WebsiteRendererProps) {
   const { name } = props;
+  const paymentUrl = props.portal?.paymentUrl;
   const template = WEBSITE_TEMPLATES.some((item) => item.id === props.template) ? props.template : 'comunidad';
   const content = normalizeWebsiteContent(props.content);
   const theme = normalizeWebsiteTheme(props.theme);
@@ -71,15 +72,15 @@ export default function WebsiteRenderer(props: WebsiteRendererProps) {
     <header className="site-header" id="inicio">
       <a className="site-brand" href="#inicio" aria-label={`Inicio de ${name}`}>{logo ? <img src={logo} alt={`Logo de ${name}`} /> : <span className="site-monogram">{monogram}</span>}<span><small>JUNTA DE VECINOS</small><strong>{name}</strong></span></a>
       <nav className="site-desktop-nav" aria-label="Navegación principal">{navigation.map(([href, label]) => <a href={href} key={href}>{label}</a>)}</nav>
-      <MobileSiteMenu items={navigation} />
+      <MobileSiteMenu items={paymentUrl ? [[paymentUrl,'Pagar cuota'],...navigation] : navigation} />
     </header>
     <section className="site-hero" aria-labelledby="site-title">
-      <div className="site-hero-copy"><span className="site-kicker"><i aria-hidden="true" /> SOMOS COMUNIDAD</span><h1 id="site-title">{content.title}</h1><p>{content.subtitle}</p><div className="site-hero-actions"><a className="site-primary-action" href="#contacto">Participa con nosotros <FiArrowUpRight aria-hidden="true" /></a><a className="site-secondary-action" href="#nosotros">Conoce tu junta <FiArrowDown aria-hidden="true" /></a></div><div className="site-hero-signoff"><span className="site-small-monogram">{monogram}</span><span>Un espacio de todos.<br /><strong>Un barrio que construimos juntos.</strong></span></div></div>
+      <div className="site-hero-copy"><span className="site-kicker"><i aria-hidden="true" /> SOMOS COMUNIDAD</span><h1 id="site-title">{content.title}</h1><p>{content.subtitle}</p><div className="site-hero-actions"><a className="site-primary-action" href={paymentUrl ?? '#contacto'}>{paymentUrl ? 'Pagar cuota' : 'Participa con nosotros'} <FiArrowUpRight aria-hidden="true" /></a><a className="site-secondary-action" href="#nosotros">Conoce tu junta <FiArrowDown aria-hidden="true" /></a></div><div className="site-hero-signoff"><span className="site-small-monogram">{monogram}</span><span>Un espacio de todos.<br /><strong>Un barrio que construimos juntos.</strong></span></div></div>
       <div className="site-hero-visual">{hero ? <img src={hero} alt={`Nuestra comunidad, ${name}`} fetchPriority="high" /> : <NeighborhoodArt />}<span className="site-photo-note"><FiMapPin aria-hidden="true" /> {content.address || name}</span></div>
       {isInformation && <aside className="site-hero-bulletin"><span className="site-kicker">{latest ? 'ÚLTIMA PUBLICACIÓN' : 'TU JUNTA, MÁS CERCA'}</span>{latest ? <><time dateTime={latest.date}>{newsDate(latest.date)}</time><h2>{latest.title}</h2><p>{latest.summary}</p><a className="site-text-link" href="#noticias">Ver noticias <FiArrowUpRight aria-hidden="true" /></a></> : <><FiUsers className="site-bulletin-icon" aria-hidden="true" /><h2>Información para encontrarnos.</h2><p>Conoce nuestras iniciativas y los canales para participar.</p><a className="site-text-link" href="#contacto">Contacta a tu junta <FiArrowUpRight aria-hidden="true" /></a></>}</aside>}
     </section>
     <div className="site-quick-strip" aria-label="Accesos destacados">{[{ href: '#noticias', title: 'La vida del barrio', text: 'Noticias y novedades', Icon: FiCalendar }, ...(content.services.length ? [{ href: '#servicios', title: 'Juntos hacemos más', text: 'Iniciativas de la comunidad', Icon: FiUsers }] : []), { href: '#contacto', title: 'Tu voz cuenta', text: 'Conversemos y participemos', Icon: FiHeart }].map(({ href, title, text, Icon }) => <a href={href} key={href}><Icon aria-hidden="true" /><span><strong>{title}</strong><small>{text}</small></span><FiArrowUpRight aria-hidden="true" /></a>)}</div>
-    {props.portal && <section id="pago-cuotas" className="site-portal-payment"><div><h2>Cuotas vecinales</h2><p>{props.portal.paymentUrl?'Consulta de demostración para accesos individuales.':'El acceso en línea se habilitará tras la validación con la junta.'}</p></div>{props.portal.paymentUrl&&<a href={props.portal.paymentUrl}>Consultar cuotas</a>}</section>}
+    {props.portal && <section id="pago-cuotas" className="site-portal-payment"><div><h2>Cuotas vecinales</h2><p>{paymentUrl?'Elige tu domicilio para consultar el monto y simular el pago.':'El pago en línea aún no está habilitado para esta junta.'}</p></div>{paymentUrl&&<a href={paymentUrl}>Pagar cuota</a>}</section>}
     <main className="site-main" id="contenido">{order.map((key) => sections[key])}
       {props.portal && <div className="site-portal-blocks">{portalSections.map(([kind,label,anchor])=>{
         const entries=props.portal?.entries.filter(item=>item.kind===kind)??[];

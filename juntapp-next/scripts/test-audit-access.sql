@@ -5,6 +5,8 @@ DO $$
 DECLARE
   signature text;
   server_functions text[] := ARRAY[
+    'search_pay_addresses(text,text)',
+    'open_pay_address(text,text,text)',
     'create_due_payment_batch(uuid,uuid,date[],text,uuid)',
     'claim_due_batch_checkout(uuid,text)',
     'complete_due_batch_checkout(uuid,integer,text,text,timestamptz)',

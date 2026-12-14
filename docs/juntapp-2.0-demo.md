@@ -42,8 +42,9 @@ Usa la contraseña que ingresaste al levantar el entorno.
 2. En **Domicilios**, abre **Pasaje Los Arrayanes 72** para ver residentes, períodos pagados y pendientes. Las unidades A y B de **Pasaje Senderito 45** son registros distintos. La unidad B se creó sin socios. Presidencia y Tesorería pueden registrar o revertir un pago manual de la caja sintética.
 3. En **Cargos y permisos**, abre el historial. Puedes reasignar Secretaría y comprobar que el acceso anterior se revoca sobre la misma sesión. La cuenta de apoyo muestra un mandato sin inscripción ni perfil heredado. Para vincular una inscripción existente, el titular usa su cuenta de correo verificado y el identificador de la junta en `/gestion`.
 4. En **Portal público**, utiliza **Diseño y noticias** para el editor existente. Revisa actividades, beneficios, directiva y documentos en el administrador. Un visitante ve las publicaciones y archivos expresamente autorizados. El alias `/sitio` conserva los enlaces compartidos.
-5. En **Pasaje Los Arrayanes 72**, abre **Prototipo QR de cuotas**. Emite A para mostrar el mes vigente o B para ofrecer los períodos autorizados. Copia el enlace a una sesión privada del mismo equipo y simula el pago. Emite otra credencial permanente del mismo tipo para invalidar la anterior, o marca **Enlace temporal** para acceso durante una hora. Tras el canje, la sesión dura 15 minutos. Revocar la credencial también invalida las sesiones abiertas.
-6. En la ficha del portal, abre **Pagar cuotas** para introducir una credencial manualmente. El QR y el enlace entregan la misma experiencia mediante un enlace con fragmento, que el navegador retira al canjearlo. El QR de esta demostración apunta a `127.0.0.1`. Puedes abrirlo en el mismo equipo o usar la emulación móvil del navegador. Para abrirlo desde otro teléfono se necesitaría habilitar un entorno piloto accesible desde ese dispositivo.
+5. Abre **Pagar cuota** desde la portada pública. Escribe la calle o el número y elige una dirección, por ejemplo **Pasaje Los Arrayanes 72**. La cuota del mes viene seleccionada cuando está pendiente. Puedes elegir otros períodos disponibles antes de simular el pago.
+6. Si quieres probar un QR, en **Pasaje Los Arrayanes 72** abre **Prototipo QR de cuotas**. Emite A para mostrar el mes vigente o B para ofrecer los períodos autorizados. Usa otra credencial permanente del mismo tipo para invalidar la anterior, o marca **Enlace temporal** para acceso durante una hora. Tras el canje, la sesión dura 15 minutos. Revocar la credencial invalida las sesiones abiertas. El enlace QR de prueba apunta al mismo equipo en loopback.
+
 
 ## Repetir las pruebas
 
@@ -93,7 +94,7 @@ La integración con Mercado Pago y la entrega por WhatsApp desde otro dispositiv
 
 ## Validación con la directiva
 
-- Comparar QR A, QR B y enlace temporal. Confirmar quién entrega la credencial, cuándo se regenera y qué períodos y montos puede ver quien tenga el enlace.
+- Validar el pago por dirección desde el portal con vecinos y definir qué períodos se muestran. Acordar si los QR se distribuyen como acceso opcional.
 - Acordar qué campos del padrón son obligatorios, cómo se numeran las inscripciones y qué distingue departamentos, casas y unidades.
 - Confirmar el reparto de permisos, quién prepara y quién publica cada tipo de contenido y cómo se registra el traspaso.
 - Definir el proceso de alta y verificación de cuentas independientes para el piloto. El aprovisionamiento inicial usa un servicio de confianza y el panel gestiona el cargo posteriormente. Acordar quién revisa las excepciones del padrón histórico y el punto de corte entre ambos paneles.
