@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -37,10 +37,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Use Node.js 24
+      - name: Use Node.js 24.24.0
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.24.0
           cache: npm
           cache-dependency-path: juntapp-next/package-lock.json
       - name: Install dependencies
@@ -53,6 +53,10 @@ jobs:
           set -o pipefail
           npm run test:dues:db 2>&1 | tee postgres-security.log
           grep -q 'DUE_TEST_DB_RESULT=PASSED isolated_database=true' postgres-security.log
+      - name: Restore and upgrade a contained 1.x backup
+        working-directory: juntapp-next
+        shell: bash
+        run: bash scripts/test-phase0-upgrade.sh
       - name: Run PostgREST and revocable session checks
         working-directory: juntapp-next
         shell: bash
