@@ -204,11 +204,11 @@ try {
   await page.getByLabel('Motivo').fill('Baja sintética de verificación');
   await page.getByRole('button',{name:'Confirmar baja'}).click();
   await page.getByText(/Baja del.*Baja sintética de verificación/).waitFor();
+  const previousMembershipUrl = page.url();
   await page.getByText('Nueva inscripción',{exact:true}).click();
   await page.getByLabel('Fecha de reincorporación').fill(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santiago'}).format(new Date()));
   await page.getByRole('button',{name:'Confirmar nueva inscripción'}).click();
-  await page.getByRole('status').getByText('Nueva inscripción registrada.').waitFor();
-  await page.getByRole('link',{name:'Abrir ficha',exact:true}).click();
+  await page.waitForURL(url=>url.href!==previousMembershipUrl && url.searchParams.has('id'));
   await page.getByRole('list',{name:'Afiliaciones anteriores'}).waitFor();
   assert.deepEqual(errors,[]);
 

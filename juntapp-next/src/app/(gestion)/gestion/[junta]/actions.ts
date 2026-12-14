@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { currentChileBillingPeriod } from '@/lib/billing-period';
@@ -37,7 +38,7 @@ export async function readmitMember(junta: string, previous: string, _state: Res
   });
   if(error) return {error:safeDirectoryError(error)};
   revalidatePath('/gestion/'+junta);
-  return {message:'Nueva inscripción registrada.',href:'/gestion/'+junta+'?s=socios&id='+data};
+  redirect('/gestion/'+junta+'?s=socios&id='+data);
 }
 
 export async function saveHome(junta: string, id: string | null, _state: Result, form: FormData): Promise<Result> {
