@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import type { Metadata } from 'next';
 import InicioV2 from '@/components/dashboard/inicio/InicioV2';
 import { canReviewMembershipApplications } from '@/lib/membership-review';
+import { canManageTreasury } from '@/lib/board';
 
 export const metadata: Metadata = { title: 'Panel de Inicio — JuntAPP' };
 
@@ -68,7 +69,7 @@ export default async function InicioPage() {
     pendingApplications={pendingApplicationsError ? null : pendingApplications}
     pendingProposals={pendingProposalsError ? null : pendingProposals}
     canReviewApplications={canReviewApplications}
-    canManageTreasury={profile?.role === 'dirigente'}
+    canManageTreasury={canManageTreasury(profile)}
     canPublishPolls={profile?.role === 'dirigente'}
     canPublishAnnouncements={profile?.role === 'dirigente'}
   />;

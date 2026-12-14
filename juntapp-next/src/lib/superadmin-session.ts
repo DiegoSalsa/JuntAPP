@@ -1,34 +1,34 @@
 import 'server-only';
 
-import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { getSuperadminAccount } from '@/lib/superadmin-config';
+import { createAdminClient } from '@/lib/supabase/admin';
 
 export const SUPERADMIN_SESSION_COOKIE = 'juntapp_superadmin_session';
 export const SUPERADMIN_CHALLENGE_COOKIE = 'juntapp_superadmin_challenge';
 export const SUPERADMIN_CODE_TTL_SECONDS = 10 * 60;
 export const SUPERADMIN_SESSION_TTL_SECONDS = 8 * 60 * 60;
-export const SUPERADMIN_CODE_MAX_ATTEMPTS = 5;
 export const SUPERADMIN_CODE_RESEND_SECONDS = 60;
 
 export type SuperadminSession = {
   id: string;
   email: string;
   name: string;
+  sessionId: string;
 };
 
 type SessionPayload = SuperadminSession & {
   kind: 'session';
-  version: 1;
+  version: 2;
   expiresAt: number;
 };
 
 export type SuperadminChallenge = {
   kind: 'challenge';
-  version: 1;
+  version: 2;
+  nonce: string;
   email: string;
-  codeHash: string;
-  attempts: number;
   issuedAt: number;
   expiresAt: number;
 };
@@ -66,9 +66,9 @@ function decodeToken(token: string, purpose: 'session' | 'code'): unknown {
   }
 }
 
-function hashLoginCode(email: string, code: string) {
+export function hashSuperadminLoginCode(challenge: SuperadminChallenge, code: string) {
   return createHmac('sha256', authSecret('code'))
-    .update(`superadmin-code:${email}:${code}`)
+    .update(`superadmin-code:${challenge.email}:${challenge.nonce}:${code}`)
     .digest('hex');
 }
 
@@ -76,18 +76,17 @@ export function createSixDigitSuperadminCode() {
   return randomInt(0, 1_000_000).toString().padStart(6, '0');
 }
 
-export function createSuperadminChallenge(email: string, code: string) {
+export function createSuperadminChallenge(email: string) {
   const now = Math.floor(Date.now() / 1000);
   const payload: SuperadminChallenge = {
     kind: 'challenge',
-    version: 1,
+    version: 2,
+    nonce: randomUUID(),
     email,
-    codeHash: hashLoginCode(email, code),
-    attempts: 0,
     issuedAt: now,
     expiresAt: now + SUPERADMIN_CODE_TTL_SECONDS,
   };
-  return encodeToken(payload, 'code');
+  return { challenge: payload, token: encodeToken(payload, 'code') };
 }
 
 export function verifySuperadminChallenge(token: string | undefined): SuperadminChallenge | null {
@@ -96,14 +95,12 @@ export function verifySuperadminChallenge(token: string | undefined): Superadmin
   if (
     !payload ||
     payload.kind !== 'challenge' ||
-    payload.version !== 1 ||
+    payload.version !== 2 ||
+    typeof payload.nonce !== 'string' ||
     typeof payload.email !== 'string' ||
-    typeof payload.codeHash !== 'string' ||
-    typeof payload.attempts !== 'number' ||
     typeof payload.issuedAt !== 'number' ||
     typeof payload.expiresAt !== 'number' ||
     payload.expiresAt <= Math.floor(Date.now() / 1000) ||
-    payload.attempts >= SUPERADMIN_CODE_MAX_ATTEMPTS ||
     !getSuperadminAccount(payload.email)
   ) {
     return null;
@@ -111,28 +108,19 @@ export function verifySuperadminChallenge(token: string | undefined): Superadmin
   return payload as SuperadminChallenge;
 }
 
-export function challengeCodeMatches(challenge: SuperadminChallenge, code: string) {
-  const expected = Buffer.from(challenge.codeHash, 'hex');
-  const actual = Buffer.from(hashLoginCode(challenge.email, code), 'hex');
-  return expected.length === actual.length && timingSafeEqual(expected, actual);
-}
-
-export function incrementChallengeAttempts(challenge: SuperadminChallenge) {
-  return encodeToken({ ...challenge, attempts: challenge.attempts + 1 }, 'code');
-}
-
 export function createSuperadminSessionToken(email: string) {
   const account = getSuperadminAccount(email);
   if (!account) return null;
   const payload: SessionPayload = {
     kind: 'session',
-    version: 1,
+    version: 2,
     id: `superadmin:${account.email}`,
     email: account.email,
     name: account.name,
+    sessionId: randomUUID(),
     expiresAt: Math.floor(Date.now() / 1000) + SUPERADMIN_SESSION_TTL_SECONDS,
   };
-  return encodeToken(payload, 'session');
+  return { token: encodeToken(payload, 'session'), sessionId: payload.sessionId };
 }
 
 export function verifySuperadminSessionToken(token: string | undefined): SuperadminSession | null {
@@ -141,22 +129,38 @@ export function verifySuperadminSessionToken(token: string | undefined): Superad
   if (
     !payload ||
     payload.kind !== 'session' ||
-    payload.version !== 1 ||
+    payload.version !== 2 ||
     typeof payload.id !== 'string' ||
     typeof payload.email !== 'string' ||
     typeof payload.name !== 'string' ||
+    typeof payload.sessionId !== 'string' ||
     typeof payload.expiresAt !== 'number' ||
     payload.expiresAt <= Math.floor(Date.now() / 1000) ||
     !getSuperadminAccount(payload.email)
   ) {
     return null;
   }
-  return { id: payload.id, email: payload.email, name: payload.name };
+  return { id: payload.id, email: payload.email, name: payload.name, sessionId: payload.sessionId };
 }
 
 export async function getSuperadminSession() {
   const cookieStore = await cookies();
-  return verifySuperadminSessionToken(cookieStore.get(SUPERADMIN_SESSION_COOKIE)?.value);
+  const session = verifySuperadminSessionToken(cookieStore.get(SUPERADMIN_SESSION_COOKIE)?.value);
+  if (!session) return null;
+  const { data, error } = await createAdminClient().from('superadmin_sessions').select('id')
+    .eq('id', session.sessionId).eq('email', session.email).is('revoked_at', null)
+    .gt('expires_at', new Date().toISOString()).maybeSingle();
+  if (error) throw new Error('No fue posible verificar la sesión de Superadmin.', { cause: error });
+  return data ? session : null;
+}
+
+export async function revokeSuperadminSession(token: string | undefined) {
+  const session = verifySuperadminSessionToken(token);
+  if (!session) return;
+  const { error } = await createAdminClient().from('superadmin_sessions')
+    .update({ revoked_at: new Date().toISOString() }).eq('id', session.sessionId)
+    .eq('email', session.email).is('revoked_at', null);
+  if (error) throw new Error('No fue posible revocar la sesión de Superadmin.', { cause: error });
 }
 
 export function superadminCookieOptions(maxAge: number) {

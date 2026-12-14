@@ -14,6 +14,7 @@ export async function POST() {
     .from('profiles')
     .select('id, junta_id, role, board_position, juntas(owner_id)')
     .eq('id', user.id)
+    .eq('membership_status', 'active')
     .single();
   const junta = Array.isArray(profile?.juntas) ? profile.juntas[0] : profile?.juntas;
   const canDisconnect = profile?.role === 'dirigente'
@@ -21,7 +22,10 @@ export async function POST() {
   if (!profile || !canDisconnect) {
     return NextResponse.json({ error: 'Solo la presidencia puede desconectar Mercado Pago.' }, { status: 403 });
   }
-  const { error } = await createAdminClient().from('mercadopago_junta_accounts').delete().eq('junta_id', profile.junta_id);
+  const { error } = await createAdminClient().rpc('disconnect_mercadopago_junta_account', {
+    p_junta_id: profile.junta_id,
+    p_actor_id: user.id,
+  });
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
   return NextResponse.json({ disconnected: true });
 }

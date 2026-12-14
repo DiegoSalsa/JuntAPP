@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
 import VotacionesClient from '@/components/dashboard/votaciones/VotacionesClient';
 import { createClient } from '@/lib/supabase/server';
 
@@ -9,27 +10,23 @@ export const metadata: Metadata = {
 export default async function ConsultasPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect('/login');
 
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from('profiles')
     .select('*')
-    .eq('id', user!.id)
+    .eq('id', user.id)
     .single();
+  if (profileError || !profile) throw new Error('No fue posible cargar tu perfil.', { cause: profileError });
 
-  const { data: polls } = await supabase
-    .from('polls')
-    .select('*')
-    .eq('junta_id', profile?.junta_id)
-    .order('created_at', { ascending: false });
-
-  const { data: proposals } = await supabase
-    .from('poll_proposals')
-    .select('*')
-    .eq('junta_id', profile?.junta_id)
-    .order('created_at', { ascending: false });
-
-  const { data: pollOverview, error: pollOverviewError } = await supabase.rpc('poll_overview');
-  if (pollOverviewError) console.error('[consultas] No fue posible obtener el resumen de votaciones', pollOverviewError);
+  const [{ data: polls, error: pollsError }, { data: proposals, error: proposalsError },
+    { data: pollOverview, error: pollOverviewError }] = await Promise.all([
+    supabase.from('polls').select('*').eq('junta_id', profile.junta_id).order('created_at', { ascending: false }),
+    supabase.from('poll_proposals').select('*').eq('junta_id', profile.junta_id).order('created_at', { ascending: false }),
+    supabase.rpc('poll_overview'),
+  ]);
+  const readError = pollsError ?? proposalsError ?? pollOverviewError;
+  if (readError) throw new Error('No fue posible cargar las consultas.', { cause: readError });
   const overviewByPoll = new Map<string, { counts: Map<string, number>; hasVoted: boolean }>();
   for (const row of pollOverview ?? []) {
     const current = overviewByPoll.get(row.poll_id) ?? { counts: new Map<string, number>(), hasVoted: false };
@@ -43,5 +40,5 @@ export default async function ConsultasPage() {
     return { ...poll, options, hasVoted: overview.hasVoted };
   });
 
-  return <VotacionesClient polls={enrichedPolls} currentProfile={profile!} proposals={proposals ?? []} />;
+  return <VotacionesClient polls={enrichedPolls} currentProfile={profile} proposals={proposals ?? []} />;
 }

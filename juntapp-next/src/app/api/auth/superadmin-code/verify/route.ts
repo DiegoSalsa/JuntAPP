@@ -2,12 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { rateLimit } from '@/lib/rate-limit';
 import { requestClientKey } from '@/lib/request-client-key';
+import { consumeSuperadminLoginCode } from '@/lib/superadmin-code';
 import {
-  challengeCodeMatches,
   createSuperadminSessionToken,
-  incrementChallengeAttempts,
   SUPERADMIN_CHALLENGE_COOKIE,
-  SUPERADMIN_CODE_MAX_ATTEMPTS,
   SUPERADMIN_SESSION_COOKIE,
   SUPERADMIN_SESSION_TTL_SECONDS,
   superadminCookieOptions,
@@ -41,23 +39,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: invalidCodeMessage }, { status: 401 });
   }
 
-  if (!challengeCodeMatches(challenge, parsed.data.code)) {
-    const nextAttempts = challenge.attempts + 1;
-    const response = NextResponse.json({ error: invalidCodeMessage }, { status: 401 });
-    response.cookies.set(
-      SUPERADMIN_CHALLENGE_COOKIE,
-      nextAttempts >= SUPERADMIN_CODE_MAX_ATTEMPTS ? '' : incrementChallengeAttempts(challenge),
-      superadminCookieOptions(
-        nextAttempts >= SUPERADMIN_CODE_MAX_ATTEMPTS
-          ? 0
-          : Math.max(1, challenge.expiresAt - Math.floor(Date.now() / 1000)),
-      ),
-    );
-    return response;
+  const accountLimit = await rateLimit(`superadmin-code-verify-account:${challenge.email}`, 15, 15 * 60_000);
+  const session = createSuperadminSessionToken(challenge.email);
+  if (!accountLimit.allowed || !session || !(await consumeSuperadminLoginCode(challenge, parsed.data.code, session.sessionId))) {
+    return NextResponse.json({ error: invalidCodeMessage }, { status: 401 });
   }
-
-  const sessionToken = createSuperadminSessionToken(challenge.email);
-  if (!sessionToken) return NextResponse.json({ error: invalidCodeMessage }, { status: 401 });
 
   console.info('[Superadmin] Acceso por código verificado.', {
     email: challenge.email,
@@ -70,7 +56,7 @@ export async function POST(request: NextRequest) {
   );
   response.cookies.set(
     SUPERADMIN_SESSION_COOKIE,
-    sessionToken,
+    session.token,
     superadminCookieOptions(SUPERADMIN_SESSION_TTL_SECONDS),
   );
   response.cookies.set(SUPERADMIN_CHALLENGE_COOKIE, '', superadminCookieOptions(0));

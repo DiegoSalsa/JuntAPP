@@ -125,12 +125,15 @@ export async function createJuntaAction(
     };
   }
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(superadmin.id);
   const ownerRut = cleanRUT(parsed.data.ownerRut).toUpperCase();
-  const [{ data: emailOwner }, { data: rutOwner }] = await Promise.all([
+  const [{ data: emailOwner, error: emailLookupError }, { data: rutOwner, error: rutLookupError }] = await Promise.all([
     admin.from('profiles').select('id').ilike('email', parsed.data.ownerEmail).maybeSingle(),
     admin.from('profiles').select('id').eq('rut', ownerRut).maybeSingle(),
   ]);
+  if (emailLookupError || rutLookupError) {
+    return { ok: false, message: 'No fue posible verificar el correo o RUT del titular. Intenta nuevamente.' };
+  }
   if (emailOwner || rutOwner) {
     return { ok: false, message: 'El correo o RUT del titular ya pertenece a una cuenta de JuntAPP.' };
   }
@@ -174,7 +177,21 @@ export async function createJuntaAction(
 
   if (!junta) return { ok: false, message: insertError || 'No fue posible generar los identificadores de la junta.' };
 
+  const { error: inviteAuthorizationError } = await admin.from('member_invitations').insert({
+    junta_id: junta.id,
+    email: parsed.data.ownerEmail,
+    rut: ownerRut,
+  });
+  if (inviteAuthorizationError) {
+    const { error: cleanupError } = await admin.from('juntas').delete().eq('id', junta.id).is('owner_id', null);
+    if (cleanupError) console.error('[Superadmin] Alta pendiente de revisión.', { juntaId: junta.id, code: cleanupError.code });
+    return { ok: false, message: cleanupError
+      ? 'La junta quedó pendiente de revisión. No se inició la invitación.'
+      : 'No fue posible autorizar la invitación del titular. Intenta nuevamente.' };
+  }
+
   let invitedUserId: string | null = null;
+  let invitationSent = false;
   try {
     const { data: invited, error: inviteError } = await admin.auth.admin.generateLink({
       type: 'invite',
@@ -187,7 +204,6 @@ export async function createJuntaAction(
           phone: parsed.data.ownerPhone,
           junta_action: 'join',
           invite_code: junta.invite_code,
-          manual_invite: true,
         },
         redirectTo: `${publicAppUrl()}/aceptar-invitacion`,
       },
@@ -195,47 +211,37 @@ export async function createJuntaAction(
     if (inviteError || !invited.user) throw new Error(inviteError?.message ?? 'No fue posible crear al titular.');
     invitedUserId = invited.user.id;
 
-    const { error: profileError } = await admin
-      .from('profiles')
-      .update({ role: 'dirigente', board_position: 'presidente', cuota_status: 'al_dia' })
-      .eq('id', invitedUserId)
-      .eq('junta_id', junta.id);
-    if (profileError) throw new Error(profileError.message);
-
-    const { error: juntaError } = await admin
-      .from('juntas')
-      .update({
-        owner_id: invitedUserId,
-        subscription_status: terms.status,
-        billing_mode: terms.billingMode,
-        trial_ends_at: terms.trialEndsAt,
-        subscription_next_payment_date: terms.trialEndsAt,
-        activated_at: terms.status === 'authorized' ? new Date().toISOString() : null,
-      })
-      .eq('id', junta.id);
+    const { error: juntaError } = await admin.rpc('finalize_superadmin_junta_owner', {
+      p_junta_id: junta.id,
+      p_user_id: invitedUserId,
+      p_status: terms.status,
+    });
     if (juntaError) throw new Error(juntaError.message);
+    try {
 
-    const inviteEmail = juntaOwnerInviteTemplate({
-      name: parsed.data.ownerName,
-      juntaName: parsed.data.name,
-      planName: parsed.data.plan === 'juntapp_web' ? 'JuntAPP + Página' : parsed.data.plan === 'web' ? 'Solo Página' : 'JuntAPP',
-      monthlyPrice: price,
-      benefit: terms.benefitLabel,
-      billingStartsAt: terms.trialEndsAt,
-      actionUrl: authActionUrl(invited.properties),
-    });
-    const delivery = await sendTransactionalEmail({
-      to: parsed.data.ownerEmail,
-      ...inviteEmail,
-      idempotencyKey: `superadmin-junta-owner:${junta.id}`,
-    });
-    if (!delivery.delivered) throw new Error('Resend no está configurado para enviar la invitación.');
+      const inviteEmail = juntaOwnerInviteTemplate({
+        name: parsed.data.ownerName,
+        juntaName: parsed.data.name,
+        planName: parsed.data.plan === 'juntapp_web' ? 'JuntAPP + Página' : parsed.data.plan === 'web' ? 'Solo Página' : 'JuntAPP',
+        monthlyPrice: price,
+        benefit: terms.benefitLabel,
+        billingStartsAt: terms.trialEndsAt,
+        actionUrl: authActionUrl(invited.properties),
+      });
+      const delivery = await sendTransactionalEmail({
+        to: parsed.data.ownerEmail,
+        ...inviteEmail,
+        idempotencyKey: `superadmin-junta-owner:${junta.id}`,
+      });
+      invitationSent = delivery.delivered;
+    } catch {
+      console.error('[Superadmin] No fue posible enviar la invitación del titular.', { juntaId: junta.id });
+    }
   } catch (error) {
-    if (invitedUserId) await admin.auth.admin.deleteUser(invitedUserId).catch(() => undefined);
-    await admin.from('juntas').delete().eq('id', junta.id);
+    console.error('[Superadmin] Alta pendiente de revisión.', { juntaId: junta.id, invitedUserId, error });
     return {
       ok: false,
-      message: error instanceof Error ? error.message : 'No fue posible completar el alta de la junta.',
+      message: `La junta ${junta.slug} quedó pendiente de revisión. No se completó el alta del titular.`,
     };
   }
 
@@ -260,7 +266,9 @@ export async function createJuntaAction(
   return {
     ok: true,
     juntaId: junta.id,
-    message: `Junta creada. Enviamos la invitación a ${parsed.data.ownerEmail}.`,
+    message: invitationSent
+      ? `Junta creada. Enviamos la invitación a ${parsed.data.ownerEmail}.`
+      : 'Junta creada. El titular puede solicitar un nuevo enlace desde «Olvidé mi contraseña».',
   };
 }
 
@@ -278,10 +286,10 @@ export async function getTrialRequestForConversionAction(requestId: string) {
 }
 
 export async function updateTrialRequestStatusAction(requestId: string, formData: FormData) {
-  await requireSuperadmin();
+  const superadmin = await requireSuperadmin();
   const parsed = trialRequestStatusSchema.safeParse({ requestId, status: formData.get('status') });
   if (!parsed.success) return;
-  const admin = createAdminClient();
+  const admin = createAdminClient(superadmin.id);
   await admin.from('trial_requests').update({ status: parsed.data.status, updated_at: new Date().toISOString() }).eq('id', parsed.data.requestId);
   revalidatePath(`${SUPERADMIN_PATH}/solicitudes-prueba`);
 }
@@ -289,11 +297,11 @@ export async function updateTrialRequestStatusAction(requestId: string, formData
 export async function updateJuntaSubscriptionAction(
   input: z.input<typeof subscriptionSchema>,
 ): Promise<AdminActionResult> {
-  await requireSuperadmin();
+  const superadmin = await requireSuperadmin();
   const parsed = subscriptionSchema.safeParse(input);
   if (!parsed.success) return { ok: false, message: 'Los datos de la suscripción no son válidos.' };
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(superadmin.id);
   const { data: current, error: currentError } = await admin
     .from('juntas')
     .select('billing_mode, trial_ends_at, mercadopago_subscription_id')
@@ -348,15 +356,26 @@ export async function updateJuntaSubscriptionAction(
 export async function setUserSuspendedAction(
   input: z.input<typeof suspendSchema>,
 ): Promise<AdminActionResult> {
-  await requireSuperadmin();
+  const superadmin = await requireSuperadmin();
   const parsed = suspendSchema.safeParse(input);
   if (!parsed.success) return { ok: false, message: 'Usuario inválido.' };
 
-  const admin = createAdminClient();
-  const { data: target } = await admin.auth.admin.getUserById(parsed.data.userId);
+  const admin = createAdminClient(superadmin.id);
+  const { data: target, error: targetError } = await admin.auth.admin.getUserById(parsed.data.userId);
+  if (targetError || !target.user) return { ok: false, message: 'Usuario no encontrado.' };
   if (isSuperadminEmail(target.user?.email)) {
     return { ok: false, message: 'No puedes suspender una cuenta de superadmin.' };
   }
+  const { data: profile, error: profileError } = await admin.from('profiles').select('junta_id')
+    .eq('id', parsed.data.userId).maybeSingle();
+  if (profileError) return { ok: false, message: 'No se pudo identificar la junta del usuario.' };
+  const { error: auditError } = await admin.rpc('record_superadmin_operation', {
+    p_operation: parsed.data.suspended ? 'superadmin.suspend_requested' : 'superadmin.restore_access_requested',
+    p_junta_id: profile?.junta_id ?? null,
+    p_entity_type: 'profiles',
+    p_entity_id: parsed.data.userId,
+  });
+  if (auditError) return { ok: false, message: 'No se pudo registrar la operación administrativa.' };
   const { error } = await admin.auth.admin.updateUserById(parsed.data.userId, {
     ban_duration: parsed.data.suspended ? '876000h' : 'none',
   });
@@ -377,7 +396,7 @@ export async function sendPlatformBroadcastAction(
   const parsed = broadcastSchema.safeParse(input);
   if (!parsed.success) return { ok: false, message: 'Revisa el título, mensaje y destinatarios.' };
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(adminUser.id);
   let query = admin.from('profiles').select('id, junta_id, role');
   if (parsed.data.juntaId) query = query.eq('junta_id', parsed.data.juntaId);
   if (parsed.data.role !== 'all') query = query.eq('role', parsed.data.role);
@@ -399,6 +418,14 @@ export async function sendPlatformBroadcastAction(
   }
 
   if (recipients.length === 0) return { ok: false, message: 'La segmentación no encontró destinatarios.' };
+
+  const { error: auditError } = await admin.rpc('record_superadmin_operation', {
+    p_operation: 'superadmin.broadcast_requested',
+    p_junta_id: parsed.data.juntaId || null,
+    p_entity_type: 'notifications',
+    p_entity_id: randomUUID(),
+  });
+  if (auditError) return { ok: false, message: 'No se pudo registrar la operación administrativa.' };
 
   const now = new Date().toISOString();
   const rows = recipients.map((profile) => ({

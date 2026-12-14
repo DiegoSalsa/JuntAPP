@@ -1,4 +1,5 @@
 {
+  "git": { "deploymentEnabled": { "fix/auditoria-integral-juntapp-diciembre": false } },
   "rewrites": [
     { "source": "/(.*)", "destination": "/index.html" }
   ]

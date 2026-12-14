@@ -7,6 +7,7 @@ import type { TreasuryExpenseBreakdown, TreasuryMonthlySummary, TreasuryStats } 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { formatCurrency, formatDate } from '@/lib/utils';
+import { canManageTreasury } from '@/lib/board';
 import type { Junta, MemberDue, MercadoPagoConnectionSummary, Profile, Transaction, TreasuryDocument, TreasurySyncStatus } from '@/lib/types';
 import CashflowChart from './CashflowChart';
 import ExpenseChart from './ExpenseChart';
@@ -36,7 +37,7 @@ export default function TesoreriaClient({ transactions, transactionSummary, mont
   const currentSearchParams = useSearchParams();
   const isDirigente = currentProfile.role === 'dirigente';
   const canConnectMercadoPago = isDirigente && (junta.owner_id === currentProfile.id || currentProfile.board_position === 'presidente');
-  const canEditDueAmount = isDirigente && ['presidente', 'tesorero'].includes(currentProfile.board_position ?? '');
+  const canEditDueAmount = canManageTreasury(currentProfile);
   const currentDuePaid = currentDue?.status === 'paid';
   const stats = transactionSummary;
   const currentMonthSummary = useMemo(() => monthlySummary.find((summary) => summary.month_start === currentChileBillingPeriodStart()) ?? null, [monthlySummary]);
@@ -166,7 +167,7 @@ export default function TesoreriaClient({ transactions, transactionSummary, mont
   }
 
   return <section className="app-view active" id="view-tesoreria">
-    <header className="view-header"><div><span className="view-subtitle">Transparencia y Cuentas Claras</span><h2 className="view-title">Tesorería Transparente</h2></div><div className="view-actions"><button className="tour-help-btn"><span>?</span><span>Guía</span></button><button className="btn btn-ghost" onClick={() => setReportOpen(true)}>Generar Reporte Mensual</button>{isDirigente && <button className="btn btn-primary" onClick={() => setShowModal(true)}>＋ Registrar Movimiento</button>}</div></header>
+    <header className="view-header"><div><span className="view-subtitle">Transparencia y Cuentas Claras</span><h2 className="view-title">Tesorería Transparente</h2></div><div className="view-actions"><button className="tour-help-btn"><span>?</span><span>Guía</span></button><button className="btn btn-ghost" onClick={() => setReportOpen(true)}>Generar Reporte Mensual</button>{canEditDueAmount && <button className="btn btn-primary" onClick={() => setShowModal(true)}>＋ Registrar Movimiento</button>}</div></header>
 
     <div className="card shadow-box mb-24" aria-labelledby="due-calendar-title">
       <div className="card-header"><div><span className="view-subtitle">Historial por domicilio</span><h3 id="due-calendar-title" className="card-title">Cuotas mensuales</h3><p className="card-subtitle">Selecciona uno o varios períodos pendientes. Un solo checkout cubrirá todos los seleccionados.</p></div><span className="verification-badge manual">{payableSelectedPeriods.length} {payableSelectedPeriods.length === 1 ? 'seleccionado' : 'seleccionados'}</span></div>

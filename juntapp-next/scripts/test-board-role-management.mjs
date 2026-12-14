@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { canManageTreasury } from '../src/lib/board.ts';
+import { isJuntaTrialExpired, juntaHasActiveAccess } from '../src/lib/junta-billing.ts';
 import {
   authorizeMemberInvite,
   boardRoleUpdateSchema,
@@ -46,6 +48,18 @@ const otherJuntaNeighbor = {
   role: 'vecino',
   board_position: null,
 };
+
+assert.deepEqual([president, treasurer, secretary, boardMember, neighbor].map(canManageTreasury), [true, true, false, false, false]);
+const now = new Date('2026-12-12T15:00:00Z');
+const trial = { subscription_status: 'authorized', billing_mode: 'trial_then_subscription' };
+for (const trial_ends_at of [null, undefined, 'invalid', '2026-12-12T15:00:00Z', '2026-12-12T14:59:59Z']) {
+  assert.equal(juntaHasActiveAccess({ ...trial, trial_ends_at }, now), false);
+}
+assert.equal(juntaHasActiveAccess({ ...trial, trial_ends_at: '2026-12-12T15:00:01Z' }, now), true);
+assert.equal(isJuntaTrialExpired({ ...trial, trial_ends_at: null }, now), false);
+assert.equal(isJuntaTrialExpired({ ...trial, trial_ends_at: '2026-12-12T15:00:00Z' }, now), true);
+assert.equal(juntaHasActiveAccess({ ...trial, billing_mode: 'complimentary' }, now), true);
+assert.equal(juntaHasActiveAccess({ subscription_status: 'past_due', billing_mode: 'subscription' }, now), false);
 
 const promoteSecretary = planBoardRoleUpdate(president, neighbor, 'secretario');
 assert.equal(promoteSecretary.ok, true);

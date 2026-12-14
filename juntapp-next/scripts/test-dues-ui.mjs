@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { mkdir } from 'node:fs/promises';
-import { startFixture } from './fixtures/dues-ui.mjs';
+import { period, startFixture } from './fixtures/dues-ui.mjs';
 
 const serve = process.argv.includes('--serve');
 const fixture = await startFixture({ serve });
@@ -27,11 +27,15 @@ if (serve) {
       assert.equal(await page.getByText('⌛ En proceso', { exact: true }).count(), 0);
       assert.equal(await page.getByText('↻ Intento vencido · renovar', { exact: true }).count(), 1);
       const year = page.locator('#due-calendar-year');
-      await page.getByText('Noviembre de 2026', { exact: true }).locator('..').locator('input').check();
-      await page.getByText('Diciembre de 2026', { exact: true }).locator('..').locator('input').check();
-      await year.selectOption('2027');
-      for (const month of ['Enero de 2027', 'Febrero de 2027', 'Marzo de 2027']) {
-        await page.getByText(month, { exact: true }).locator('..').locator('input').check();
+      const monthsUntilJanuary = 12 - new Date(period()).getUTCMonth();
+      const otherYearOffset = monthsUntilJanuary === 12 ? -1 : Math.max(5, monthsUntilJanuary);
+      const monthFormat = new Intl.DateTimeFormat('es-CL', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+      for (const offset of [0, 1, 2, 3, 4, otherYearOffset]) {
+        const selectedPeriod = period(offset);
+        const selectedYear = selectedPeriod.slice(0, 4);
+        if (await year.inputValue() !== selectedYear) await year.selectOption(selectedYear);
+        const monthLabel = monthFormat.format(new Date(selectedPeriod));
+        await page.getByText(new RegExp(`^${monthLabel}$`, 'i')).locator('..').locator('input').check();
       }
       assert.match(await page.locator('.selected-period-summary').innerText(), /6\/12/);
       await page.screenshot({ path: `${artifactDir}/treasury-${viewport.width}.png`, fullPage: true });
@@ -72,6 +76,9 @@ if (serve) {
         assert.equal(await page.locator('#roster-search').inputValue(), '', 'la búsqueda debe reconstruirse desde la URL tras volver atrás');
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'el padrón no debe desbordarse en móvil');
       }
+      await page.goto(`${fixture.appUrl}/socios?page=99999&role=vecino`);
+      await page.waitForURL(/\/socios\?page=1&role=vecino$/);
+      assert.match(await page.locator('.socio-card').innerText(), /Vecino Nuevo/i);
       assert.deepEqual(errors, []); await context.close();
     }
   } finally { await browser.close(); await fixture.stop(); }

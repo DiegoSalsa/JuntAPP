@@ -30,12 +30,9 @@ npm run preview:website-builder
 
 La prueba usa un Supabase simulado en memoria, verifica las once plantillas entre 320 y 1280 px y comprueba edición, publicación, reintentos, imágenes y navegación en Chromium y WebKit. Guarda capturas en `.test-artifacts/website-builder`. Requiere los navegadores de Playwright instalados. La vista de demostración abre en `http://127.0.0.1:4317`: `/sitio/los-aromos` muestra el sitio y `/login` permite entrar al editor con `editor@example.test` y cualquier contraseña. Sus datos se descartan al detener el proceso.
 
-## Cuentas demo
+## Cuentas demo locales
 
-- Directiva: `directiva.demo@juntapp.cl` / `DirectivaDemo2026!`
-- Vecino: `vecino.demo@juntapp.cl` / `VecinoDemo2026!`
-
-El vecino demo comparte `Avenida Los Pinos 123, Depto 4` con otro socio. Ambos están asociados a una sola cuota mensual por domicilio. Para crear o reparar los ocho vecinos demo de forma idempotente en el Supabase configurado:
+El vecino demo comparte `Avenida Los Pinos 123, Depto 4` con otro socio. Ambos están asociados a una sola cuota mensual por domicilio. Configura las credenciales de la base aislada en `.env.test.local` para crear o reparar los ocho vecinos demo.
 
 ```bash
 npm run demo:neighbors
@@ -43,11 +40,13 @@ npm run demo:neighbors
 
 El comando comprueba que las ocho variantes de texto formen cuatro domicilios, registra un solo pago para Los Pinos y falla si detecta cuotas o direcciones duplicadas.
 
-Este proyecto está conectado directamente a Supabase Cloud. Para aplicar migraciones, ejecuta desde `../backend`:
+Para aplicar migraciones a un entorno de desarrollo, ejecuta desde `../backend`:
 
 ```bash
 npx supabase db push
 ```
+
+La intervención en producción sigue el [procedimiento de cierre operativo](../qa-evidence/cierre-operativo-juntapp-2026-12-12.md).
 
 ## Variables de entorno
 

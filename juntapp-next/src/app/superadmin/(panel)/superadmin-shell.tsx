@@ -39,6 +39,7 @@ export default function SuperadminShell({
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [logoutError, setLogoutError] = useState(false);
 
   useEffect(() => {
     const body = document.body;
@@ -54,7 +55,11 @@ export default function SuperadminShell({
   }, [open]);
 
   async function logout() {
-    await fetch('/api/auth/superadmin-logout', { method: 'POST' });
+    const response = await fetch('/api/auth/superadmin-logout', { method: 'POST' }).catch(() => null);
+    if (!response?.ok) {
+      setLogoutError(true);
+      return;
+    }
     router.replace('/superadmin/login');
     router.refresh();
   }
@@ -109,6 +114,7 @@ export default function SuperadminShell({
           <button onClick={logout} className="flex w-full items-center justify-center gap-2 border-2 border-black bg-white px-3 py-2 text-xs font-black uppercase text-[#071b34] hover:bg-[#071b34] hover:text-white">
             <FiLogOut /> Cerrar sesión
           </button>
+          {logoutError && <p role="alert" className="mt-2 text-sm text-red-800">No se pudo cerrar la sesión. Intenta nuevamente.</p>}
         </div>
       </aside>
 

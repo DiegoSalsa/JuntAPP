@@ -18,7 +18,10 @@ function rutFrom(seed) {
   return `${body}${result === 11 ? '0' : result === 10 ? 'K' : result}`;
 }
 
-const env = readEnv(path.resolve('.env.local'));
+const env = readEnv(path.resolve(process.env.JUNTAPP_FIXTURE_ENV_FILE ?? '.env.test.local'));
+if (new URL(env.NEXT_PUBLIC_SUPABASE_URL).hostname === 'iilheaxyeniewpuwmkrt.supabase.co') {
+  throw new Error('Las pruebas de gobernanza requieren un Supabase aislado de producción.');
+}
 const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const stamp = Date.now();
 const password = 'TemporaryTest987!';
@@ -77,9 +80,11 @@ try {
   const secondMember = await createUser('segundo-socio', rutFrom(stamp + 3), { junta_action: 'join', invite_code: junta.invite_code });
   const { data: secondProfile } = await admin.from('profiles').select('household_id').eq('id', secondMember.id).single();
   assert(applicantProfile.household_id === secondProfile.household_id, 'La misma dirección no fue agrupada en un único domicilio');
-  const { error: dueError } = await admin.rpc('set_manual_household_due', { p_household_id: applicantProfile.household_id, p_junta_id: juntaId, p_action: 'paid', p_method: 'transfer' });
-  if (dueError) throw dueError;
   const period = `${new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7)}-01`;
+  const response = await page.request.post('http://localhost:3000/api/dues/manual', {
+    data: { householdId: applicantProfile.household_id, action: 'paid', method: 'transfer', periods: [period] },
+  });
+  assert(response.ok(), `Secretaría no pudo registrar el pago manual (${response.status()})`);
   const [{ data: householdDues }, { data: householdMembers }] = await Promise.all([
     admin.from('member_dues').select('id').eq('household_id', applicantProfile.household_id).eq('period', period),
     admin.from('profiles').select('cuota_status').eq('household_id', applicantProfile.household_id),

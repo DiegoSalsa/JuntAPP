@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { rateLimit } from '@/lib/rate-limit';
 import { syncMercadoPagoTreasury } from '@/lib/mercadopago-treasury';
+import { canManageTreasury } from '@/lib/board';
 
 export async function POST() {
   const supabase = await createClient();
@@ -15,8 +16,9 @@ export async function POST() {
     .from('profiles')
     .select('junta_id, role, board_position')
     .eq('id', user.id)
+    .eq('membership_status', 'active')
     .single();
-  if (!profile || profile.role !== 'dirigente' || !['presidente', 'tesorero'].includes(profile.board_position ?? '')) {
+  if (!profile || !canManageTreasury(profile)) {
     return NextResponse.json({ error: 'Solo Presidencia o Tesorería pueden sincronizar la cuenta.' }, { status: 403 });
   }
 

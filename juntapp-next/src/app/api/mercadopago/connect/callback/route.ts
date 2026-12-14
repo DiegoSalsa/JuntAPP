@@ -34,6 +34,7 @@ export async function GET(request: Request) {
     .from('profiles')
     .select('id, junta_id, role, board_position, juntas(owner_id)')
     .eq('id', user.id)
+    .eq('membership_status', 'active')
     .single();
   const junta = Array.isArray(profile?.juntas) ? profile.juntas[0] : profile?.juntas;
   const canConnect = Boolean(profile
@@ -45,6 +46,7 @@ export async function GET(request: Request) {
   try {
     await exchangeMercadoPagoAuthorization({
       juntaId,
+      actorId: user.id,
       code,
       codeVerifier,
       origin: new URL(request.url).origin,

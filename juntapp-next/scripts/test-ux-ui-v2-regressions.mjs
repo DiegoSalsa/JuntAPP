@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
 
 const { canReviewMembershipApplications } = await import('../src/lib/membership-review.ts');
+const { canManageTreasury } = await import('../src/lib/board.ts');
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (...parts) => fs.readFileSync(path.join(root, ...parts), 'utf8');
@@ -70,6 +71,7 @@ const Page = loadSource(inicioPage, 'page.tsx', {
   '@/lib/supabase/server': { createClient: async () => currentClient },
   '@/components/dashboard/inicio/InicioV2': Home,
   '@/lib/membership-review': { canReviewMembershipApplications },
+  '@/lib/board': { canManageTreasury },
 }).default;
 
 async function homeScenario({ role = 'dirigente', position = 'presidente', id = 'president', hasSecretary = false, secretaryError = null, count = 5, pollError = null, countError = null, missingCount = false } = {}) {

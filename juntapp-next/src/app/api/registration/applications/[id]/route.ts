@@ -21,7 +21,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!(await rateLimit(`membership-decision:${user.id}`, 20, 60_000)).allowed) return NextResponse.json({ error: 'Espera antes de resolver otra solicitud.' }, { status: 429 });
   const parsed = decisionSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'La decisión o su motivo no son válidos.' }, { status: 400 });
-  const admin = createAdminClient();
+  const admin = createAdminClient(user.id);
   const { data: reviewer } = await supabase.from('profiles').select('id, junta_id, role, board_position').eq('id', user.id).single();
   if (!reviewer) return NextResponse.json({ error: 'No encontramos tu perfil en la directiva.' }, { status: 403 });
   const [{ data: designatedSecretary }, { data: reviewerJunta }] = await Promise.all([
