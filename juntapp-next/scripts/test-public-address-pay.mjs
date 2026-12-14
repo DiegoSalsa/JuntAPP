@@ -1,125 +1,89 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { chromium, webkit, devices } from 'playwright-core';
 import { createClient } from '@supabase/supabase-js';
 
-assert.equal(process.env.JUNTAPP_LOCAL_ONLY,'1');
+assert.equal(process.env.JUNTAPP_LOCAL_ONLY, '1');
 const api = new URL(process.env.API_URL);
 const app = new URL(process.env.NEXT_PUBLIC_APP_URL);
-assert.equal(api.hostname,'127.0.0.1');
-assert.equal(app.hostname,'127.0.0.1');
-const fixture = JSON.parse(await readFile(process.env.JUNTAPP_DEMO_FIXTURE,'utf8'));
-const auth = {auth:{persistSession:false,autoRefreshToken:false}};
-const admin = createClient(api.href,process.env.SECRET_KEY||process.env.SERVICE_ROLE_KEY,auth);
-const anonymous = createClient(api.href,process.env.PUBLISHABLE_KEY||process.env.ANON_KEY,auth);
-const tenant = fixture.org.place+'-demo';
-const other = fixture.other.place+'-demo';
-const portal = app.origin+'/junta/'+tenant;
-const payment = portal+'/pagar';
-const address = 'Pasaje Los Arrayanes 72';
+assert.equal(api.hostname, '127.0.0.1');
+assert.equal(app.hostname, '127.0.0.1');
+const fixture = JSON.parse(await readFile(process.env.JUNTAPP_DEMO_FIXTURE, 'utf8'));
+const admin = createClient(api.href, process.env.SECRET_KEY || process.env.SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+const tenant = fixture.org.place + '-demo';
+const other = fixture.other.place + '-demo';
+const portal = app.origin + '/junta/' + tenant;
+const endpoint = app.origin + '/api/cuotas-demo';
+const output = resolve(process.env.JUNTAPP_DEMO_ARTIFACTS || '.test-artifacts/address-pay');
+await mkdir(output, { recursive: true });
+const number = (Date.now() % 80_000) + 1000;
 
-async function ledger() {
-  const {data,error} = await admin.from('transactions').select('id,amount,source,net_amount').eq('junta_id',fixture.org.junta_id).order('id');
-  assert.equal(error,null,error?.message);
-  return data;
+async function newHome(number) {
+  const address = 'Calle Pruebas de Cuotas ' + number;
+  const inserted = await admin.from('households').insert({
+    junta_id: fixture.org.junta_id, address, normalized_address: address.toLowerCase(),
+  }).select('id').single();
+  assert.equal(inserted.error, null, inserted.error?.message);
+  return { address, id: inserted.data.id };
 }
-async function balances() {
-  const {data,error} = await admin.from('member_dues').select('id,period,status,amount,payment_source')
-    .eq('household_id',fixture.org.household_id).order('period');
-  assert.equal(error,null,error?.message);
-  return data;
-}
-const previousLedger = await ledger();
-const previousBalances = await balances();
 
-assert.ok((await anonymous.rpc('search_pay_addresses',{p_slug:tenant,p_query:'Arrayanes'})).error);
-assert.ok((await anonymous.rpc('open_pay_address',{p_slug:tenant,p_address:address,p_session:'a'.repeat(64)})).error);
-
-const browser = await chromium.launch();
-try {
-  const context = await browser.newContext({viewport:{width:1366,height:900},locale:'es-CL'});
+async function browse(browser, options, home, screenshot) {
+  const context = await browser.newContext(options);
   const page = await context.newPage();
-  const post = (operation,data) => context.request.post(app.origin+'/api/cuotas-demo',{
-    headers:{origin:app.origin},data:{operation,...data},
+  const post = (operation, data, slug = tenant) => context.request.post(endpoint, {
+    headers: { origin: app.origin }, data: { operation, slug, ...data },
   });
-
-  const otherSearch = await post('search',{slug:other,query:'Arrayanes 72'});
-  assert.ok(otherSearch.ok());
-  assert.deepEqual(await otherSearch.json(),{addresses:[]});
-  assert.equal((await post('address',{slug:other,address})).status(),404);
-  const search = await post('search',{slug:tenant,query:'72 Arrayánes'});
-  assert.ok(search.ok());
-  assert.deepEqual(await search.json(),{addresses:[address]});
-  const guesses = await post('search',{slug:tenant,query:'Ficticia'});
-  assert.ok(guesses.ok());
-  assert.ok((await guesses.json()).addresses.length<=8);
+  const number = home.address.split(' ').at(-1);
+  const lookup = 'Pruebas ' + number;
+  const cross = await post('search', { query: lookup }, other);
+  assert.deepEqual(await cross.json(), { addresses: [] });
+  const incomplete = await post('search', { query: 'Pruebas' });
+  assert.deepEqual(await incomplete.json(), { addresses: [] });
+  const noOrigin = await context.request.post(endpoint, { data: { operation: 'search', slug: tenant, query: lookup } });
+  assert.equal(noOrigin.status(), 404);
 
   await page.goto(portal);
-  await page.locator('.site-hero-actions').getByRole('link',{name:'Pagar cuota',exact:true}).click();
-  await page.waitForURL(payment);
-  await page.getByRole('heading',{name:'Elige tu domicilio'}).waitFor();
-  assert.equal(await page.getByRole('img',{name:'JuntAPP',exact:true}).getAttribute('src'),'/brand/logo-horizontal.svg');
-  await page.getByLabel('Calle y número').fill('72 Arrayanes');
-  await page.getByRole('button',{name:address,exact:true}).click();
-  await page.getByRole('heading',{name:address,exact:true}).waitFor();
-  assert.ok((await context.cookies()).some(item=>item.name==='juntapp_demo_pago'&&item.httpOnly&&item.path==='/api/cuotas-demo'));
-  assert.equal((await context.request.get(app.origin+'/api/cuotas-demo?slug='+other)).status(),404);
-  assert.equal(page.url(),payment);
-  await page.getByRole('button',{name:'Simular pago',exact:true}).click();
-  await page.getByRole('status').getByText(/Simulación completada/).waitFor();
-  await page.getByRole('button',{name:'Cambiar domicilio'}).click();
-  await page.getByLabel('Calle y número').waitFor();
+  await page.locator('.site-hero-actions').getByRole('link', { name: 'Pagar cuota', exact: true }).click();
+  await page.getByLabel('Calle y número').fill(lookup);
+  await page.getByRole('button', { name: home.address, exact: true }).click();
+  await page.getByRole('heading', { name: home.address, exact: true }).waitFor();
+  assert.equal(await page.getByRole('img', { name: 'JuntAPP', exact: true }).getAttribute('src'), '/brand/logo-horizontal.svg');
+  const calendar = await (await context.request.get(endpoint + '?slug=' + tenant)).json();
+  assert.deepEqual(Object.keys(calendar).sort(), ['address', 'currentPeriod', 'firstPeriod', 'lastPeriod', 'mode']);
+  assert.ok((await context.cookies()).some((entry) => entry.name === 'juntapp_demo_pago' && entry.httpOnly && entry.sameSite === 'Strict'));
+  await page.getByRole('button', { name: 'Ver monto' }).click();
+  await page.getByRole('button', { name: 'Continuar al pago de prueba' }).click();
+  const confirm = page.getByRole('button', { name: 'Confirmar con el proveedor simulado' });
+  await confirm.waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
-  // The pilot fixture contains this operationally paid residence after the treasury rehearsal.
-  const verifiedHome = await admin.from('households').select('id').eq('junta_id',fixture.org.junta_id)
-    .eq('address','Calle Ficticia 01 101').maybeSingle();
-  assert.equal(verifiedHome.error,null);
-  if (verifiedHome.data) {
-    const current = new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',timeZone:'America/Santiago'}).format(new Date())+'-01';
-    const paid = await admin.from('member_dues').select('status').eq('household_id',verifiedHome.data.id).eq('period',current).maybeSingle();
-    if (paid.data?.status==='paid') {
-      await page.getByLabel('Calle y número').fill('Ficticia 01 101');
-      await page.getByRole('button',{name:'Calle Ficticia 01 101',exact:true}).click();
-      await page.getByText('La cuota del mes ya está pagada.',{exact:true}).waitFor();
-      const {periods,address:chosen} = await (await context.request.get(app.origin+'/api/cuotas-demo?slug='+tenant)).json();
-      assert.equal(chosen,'Calle Ficticia 01 101');
-      assert.ok(periods.every(item=>item.period!==current));
-    }
-  }
+  if (screenshot) await page.screenshot({ path: resolve(output, 'pago-pendiente.png'), fullPage: true });
+  await confirm.click();
+  await page.getByRole('heading', { name: 'Comprobante de prueba' }).waitFor();
+  await page.reload();
+  await page.getByRole('heading', { name: 'Comprobante de prueba' }).waitFor();
+  await page.screenshot({ path: resolve(output, screenshot ? 'pago-comprobante.png' : 'pago-movil-390.png'), fullPage: true });
 
-  const oldQr = await browser.newPage();
-  await oldQr.goto(payment+'#'+fixture.tokens.pending.revoked);
-  await oldQr.getByRole('button',{name:'Consultar cuotas'}).click();
-  await oldQr.getByRole('alert').getByText(/enlace vigente/).waitFor();
-  await oldQr.goto(payment+'#'+fixture.tokens.current.valid);
-  await oldQr.getByRole('button',{name:'Consultar cuotas'}).click();
-  await oldQr.getByText('Período actual',{exact:true}).waitFor();
-  assert.equal(new URL(oldQr.url()).hash,'');
-  await oldQr.getByRole('button',{name:'Simular pago',exact:true}).click();
-  await oldQr.getByRole('status').getByText(/Simulación completada/).waitFor();
-
-  console.log('PUBLIC_PAY_CHROMIUM=PASSED portal público, búsqueda por dirección, aislamiento, simulación sin código y compatibilidad QR.');
-} finally {
-  await browser.close();
+  const dues = await admin.from('member_dues').select('status,profile_id,payment_batch_id').eq('household_id', home.id);
+  assert.equal(dues.error, null, dues.error?.message);
+  assert.equal(dues.data.length, 1);
+  assert.equal(dues.data[0].status, 'paid');
+  assert.equal(dues.data[0].profile_id, null);
+  const receipts = await admin.from('due_provider_receipts').select('state,transaction_id').eq('batch_id', dues.data[0].payment_batch_id);
+  assert.equal(receipts.error, null, receipts.error?.message);
+  assert.equal(receipts.data.length, 1);
+  assert.equal(receipts.data[0].state, 'applied');
+  assert.ok(receipts.data[0].transaction_id);
+  await context.close();
 }
 
-const mobile = await webkit.launch();
-try {
-  const page = await mobile.newPage({...devices['iPhone 13'],locale:'es-CL'});
-  await page.goto(portal);
-  await page.locator('.site-hero-actions').getByRole('link',{name:'Pagar cuota',exact:true}).click();
-  await page.waitForURL(payment);
-  await page.getByLabel('Calle y número').fill('Arrayanes 72');
-  await page.getByRole('button',{name:address,exact:true}).click();
-  await page.getByRole('heading',{name:address,exact:true}).waitFor();
-  await page.getByRole('button',{name:'Simular pago',exact:true}).click();
-  await page.getByRole('status').getByText(/Simulación completada/).waitFor();
-  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-  console.log('PUBLIC_PAY_WEBKIT=PASSED pago por dirección desde iPhone emulado.');
-} finally {
-  await mobile.close();
+for (const [engine, options, suffix] of [
+  [chromium, { viewport: { width: 1440, height: 900 }, locale: 'es-CL' }, 0],
+  [webkit, { ...devices['iPhone 13'], locale: 'es-CL' }, 1],
+]) {
+  const browser = await engine.launch();
+  try { await browse(browser, options, await newHome(number + suffix), suffix === 0); }
+  finally { await browser.close(); }
 }
-
-assert.deepEqual(await ledger(),previousLedger);
-assert.deepEqual(await balances(),previousBalances);
-console.log('PUBLIC_PAY_LEDGER=PASSED la simulación no modifica cuotas ni caja.');
+console.log('PUBLIC_GUEST_CHECKOUT=PASSED Chromium y WebKit, dirección exacta, sin cuenta, pago simulado acreditado, recibo y caja.');

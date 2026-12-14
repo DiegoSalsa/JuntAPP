@@ -8,6 +8,7 @@ on:
     branches:
       - main
       - 'mejoras/**'
+      - feature/juntapp-2.0
 
 permissions:
   contents: read

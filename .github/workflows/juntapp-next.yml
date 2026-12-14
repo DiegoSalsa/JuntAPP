@@ -2,7 +2,9 @@ name: JuntAPP Next checks
 on:
   pull_request:
   push:
-    branches: [main]
+    branches:
+      - main
+      - feature/juntapp-2.0
 jobs:
   validate:
     runs-on: ubuntu-latest
@@ -31,3 +33,65 @@ jobs:
       - run: npm run test:dues:ui
       - run: npm run test:website-builder
       - run: npm run test:mobile-production
+
+
+  isolated-pilot:
+    name: JuntAPP 2.0 with local Auth, Storage and PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: juntapp-next
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: juntapp-next/package-lock.json
+      - name: Install PostgreSQL client and browsers
+        run: |
+          sudo apt-get install -y postgresql-client
+          npm ci
+          npx playwright-core install --with-deps chromium webkit
+      - name: Run isolated pilot and guest checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export JUNTAPP_DEMO_DIR="$RUNNER_TEMP/juntapp-pilot"
+          export JUNTAPP_DEMO_PORT=3221
+          export JUNTAPP_DEMO_PASSWORD="$(openssl rand -hex 16)"
+          export JUNTAPP_DEMO_ARTIFACTS="$RUNNER_TEMP/juntapp-pilot-evidence"
+          mkdir -p "$JUNTAPP_DEMO_DIR"
+          bash scripts/run-juntapp-v2-local.sh >"$JUNTAPP_DEMO_DIR/app.log" 2>&1 &
+          app_pid=$!
+          cleanup() {
+            kill "$app_pid" 2>/dev/null || true
+            if [[ -f "$JUNTAPP_DEMO_DIR/stack-name" ]]; then
+              SUPABASE_EXPERIMENTAL_STACK_ENABLED=1 npx --yes supabase@3.6.0 --workdir "$JUNTAPP_DEMO_DIR" stack stop \
+                --stack "$(cat "$JUNTAPP_DEMO_DIR/stack-name")" >/dev/null 2>&1 || true
+            fi
+          }
+          trap cleanup EXIT
+          export NEXT_PUBLIC_APP_URL="http://127.0.0.1:$JUNTAPP_DEMO_PORT"
+          for attempt in $(seq 1 180); do
+            if curl --fail --silent "$NEXT_PUBLIC_APP_URL/junta/mirador-demo" >/dev/null; then break; fi
+            kill -0 "$app_pid" 2>/dev/null || { tail -30 "$JUNTAPP_DEMO_DIR/app.log"; exit 1; }
+            sleep 2
+          done
+          curl --fail --silent "$NEXT_PUBLIC_APP_URL/junta/mirador-demo" >/dev/null
+          set -a
+          source "$JUNTAPP_DEMO_DIR/stack.env"
+          set +a
+          export JUNTAPP_LOCAL_ONLY=1 JUNTAPP_QR_DEMO=1 JUNTAPP_DEMO_FIXTURE="$JUNTAPP_DEMO_DIR/fixture.json"
+          node scripts/test-juntapp-v2.mjs
+          node scripts/test-consolidation-ui.mjs
+          node scripts/test-public-address-pay.mjs
+          node scripts/test-lord-cochrane-pilot.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: juntapp-pilot-browser-evidence
+          path: ${{ runner.temp }}/juntapp-pilot-evidence/
+          if-no-files-found: ignore

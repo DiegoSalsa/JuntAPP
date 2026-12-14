@@ -156,27 +156,23 @@ try {
   }
 
   await mobilePage.goto(address+portal+'/pagar#'+tokens.pending.revoked);
-  await mobilePage.getByRole('button',{name:'Consultar cuotas'}).click();
-  await mobilePage.getByRole('alert').getByText(/pide un enlace vigente/i).waitFor();
+  await mobilePage.getByRole('button',{name:'Usar dirección del enlace'}).click();
+  await mobilePage.getByRole('alert').getByText(/enlace ya no están disponibles/).waitFor();
   await mobilePage.goto(address+portal+'/pagar?modo=seleccion#'+tokens.pending.valid);
-  await mobilePage.getByRole('button',{name:'Consultar cuotas'}).click();
-  await mobilePage.getByRole('heading',{name:org.title}).waitFor();
+  await mobilePage.getByRole('button',{name:'Usar dirección del enlace'}).click();
+  await mobilePage.getByText('Elegir períodos',{exact:true}).waitFor();
   assert.ok(!(new URL(mobilePage.url())).hash);
-  const options=mobilePage.getByRole('checkbox');
-  assert.ok(await options.count()>=2);
-  await options.nth(0).check();
-  await options.nth(1).check();
-  await mobilePage.getByRole('button',{name:'Simular pago'}).click();
-  await mobilePage.getByRole('status').getByText(/Simulación completada/).waitFor();
+  await mobilePage.getByText('Elegir períodos',{exact:true}).click();
+  assert.ok(await mobilePage.getByRole('checkbox').count()>=12);
+  await mobilePage.getByRole('button',{name:'Ver monto'}).click();
+  await mobilePage.getByRole('button',{name:'Continuar al pago de prueba'}).waitFor();
   await mobilePage.screenshot({path:resolve(artifact,'05-pago-qr-movil.png'),fullPage:true});
 
   await desktop.goto(address+portal+'/pagar#'+tokens.current.valid);
-  await desktop.getByRole('button',{name:'Consultar cuotas'}).click();
-  await desktop.getByText('Período actual',{exact:true}).waitFor();
-  assert.equal(await desktop.getByRole('checkbox').count(),1);
+  await desktop.getByRole('button',{name:'Usar dirección del enlace'}).click();
+  await desktop.getByText(/Período actual ·/).waitFor();
+  assert.equal(await desktop.getByRole('checkbox').count(),0);
   await desktop.screenshot({path:resolve(artifact,'07-pago-qr-periodo-actual.png')});
-  await desktop.getByRole('button',{name:'Simular pago'}).click();
-  await desktop.getByRole('status').getByText(/Simulación completada/).waitFor();
 
   await page.getByText('Prototipo QR de cuotas',{exact:true}).click();
   await page.getByLabel('Emitir enlace temporal de una hora').check();
@@ -185,8 +181,8 @@ try {
   const temp=await page.getByRole('link',{name:'Abrir acceso de prueba'}).getAttribute('href');
   assert.ok(temp && !temp.includes(org.junta_id) && !temp.includes(homes.unoccupied));
   await mobilePage.goto(temp);
-  await mobilePage.getByRole('button',{name:'Consultar cuotas'}).click();
-  await mobilePage.getByRole('heading',{name:org.title}).waitFor();
+  await mobilePage.getByRole('button',{name:'Usar dirección del enlace'}).click();
+  await mobilePage.getByText(/Período actual ·/).waitFor();
 
   await page.getByRole('listitem').filter({hasText:/Período actual · Temporal · Vigente/}).getByRole('button',{name:'Revocar'}).click();
   await page.getByRole('status').getByText(/Acceso revocado/).waitFor();
@@ -208,6 +204,12 @@ try {
   await page.getByLabel('Motivo').fill('Baja sintética de verificación');
   await page.getByRole('button',{name:'Confirmar baja'}).click();
   await page.getByText(/Baja del.*Baja sintética de verificación/).waitFor();
+  await page.getByText('Nueva inscripción',{exact:true}).click();
+  await page.getByLabel('Fecha de reincorporación').fill(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santiago'}).format(new Date()));
+  await page.getByRole('button',{name:'Confirmar nueva inscripción'}).click();
+  await page.getByRole('status').getByText('Nueva inscripción registrada.').waitFor();
+  await page.getByRole('link',{name:'Abrir ficha',exact:true}).click();
+  await page.getByRole('list',{name:'Afiliaciones anteriores'}).waitFor();
   assert.deepEqual(errors,[]);
 
   const before=ok(await admin.from('member_dues').select('id').eq('household_id',homes.unoccupied),'cuotas antes de pago manual').length;
@@ -218,6 +220,9 @@ try {
   assert.equal(updated.length,Math.max(1,before));
   assert.ok(updated.some(row=>row.status==='paid'&&!row.profile_id));
   const officialTreasury=(await treasurer.auth.getUser()).data.user.id;
+  ok(await president.rpc('change_junta_mandate',{
+    p_junta:org.junta_id,p_account:officialTreasury,p_position:null,
+  }), 'revocar Tesorería antes del reemplazo explícito');
   ok(await president.rpc('change_junta_mandate',{
     p_junta:org.junta_id,p_account:account.id,p_position:'tesorero',
   }), 'traspasar Tesorería a cuenta sin perfil');
@@ -238,6 +243,9 @@ try {
       .single(),'atribución de la caja');
     assert.equal(entry.created_by,account.id);
   } finally {
+    ok(await president.rpc('change_junta_mandate',{
+      p_junta:org.junta_id,p_account:account.id,p_position:null,
+    }), 'revocar Tesorería temporal');
     ok(await president.rpc('change_junta_mandate',{
       p_junta:org.junta_id,p_account:officialTreasury,p_position:'tesorero',
     }), 'reponer Tesorería');

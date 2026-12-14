@@ -56,6 +56,10 @@ try {
   assert.match(rateOutput, /due rate effective-period regression checks passed/);
   const securityOutput = run(['-v', 'ON_ERROR_STOP=1', '-f', path.join(root, 'scripts', 'test-audit-access.sql')], undefined, databaseUrl);
   assert.match(securityOutput, /database access and superadmin challenge checks passed/);
+  const consolidationOutput = run(['-v', 'ON_ERROR_STOP=1', '-f', path.join(root, 'scripts', 'test-juntapp-consolidation.sql')], undefined, databaseUrl);
+  assert.match(consolidationOutput, /guest dues reservations, privacy, retries and accounting passed/);
+  assert.match(consolidationOutput, /effective mandates and live revocation passed/);
+  console.log('Guest dues and effective mandate integration checks passed.');
   console.log('DUE_TEST_DB_RESULT=PASSED isolated_database=true');
 } finally {
   run(['-v', 'ON_ERROR_STOP=1', '-c', `DROP DATABASE IF EXISTS "${dbName}"`]);

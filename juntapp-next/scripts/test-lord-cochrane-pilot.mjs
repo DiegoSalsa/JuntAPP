@@ -13,6 +13,11 @@ const rosterAt = rosterHeader(rosterSheet).index;
 const mapping = rosterMapping(rosterSheet[rosterAt]);
 assert.deepEqual([mapping.registration_number,mapping.name,mapping.address,mapping.rut],[0,1,6,7]);
 const rosterSource = parseRoster(rosterSheet,rosterAt,mapping);
+const withSource = parseRoster(rosterSheet,rosterAt,mapping,true);
+assert.ok(withSource.some(row=>row.source_fields && Object.keys(row.source_fields).length>=3));
+assert.ok(rosterSource.every(row=>!row.source_fields));
+assert.ok(withSource.every(row=>!row.joined_on));
+
 const at = historyHeader(monthSheet);
 const rate = historyRate(monthSheet,at);
 const historical = parseHistory(monthSheet,at,rate);
@@ -164,6 +169,16 @@ try {
   assert.equal(historicalDry.summary.future_unpaid,months.filter(month=>month.paid===false&&month.period>current).length);
   const discrepant = ok(await treasurer.rpc('pilot_import_dues',{...duesArgs,p_rate:rate+500}),'tarifa contradictoria');
   assert.ok(discrepant.errors>0);
+  const unrelatedSource = historical.source.find(row=>row.address!==matchSource.address && row.months.some(mark=>mark.paid===false));
+  const staleHome = homes.find(home=>home.address===unrelatedSource.address);
+  const stalePeriod = unrelatedSource.months.find(mark=>mark.paid===false).period;
+  const concurrent = ok(await admin.from('member_dues').insert({
+    junta_id:org.junta_id,household_id:staleHome.id,period:stalePeriod,amount:rate,
+  }).select('id').single(),'cambio concurrente tras vista previa');
+  const stale = await treasurer.rpc('pilot_import_dues',{...duesArgs,p_apply:true,p_review:historicalDry.review});
+  assert.equal(stale.error?.code,'22023');
+  assert.match(stale.error?.message ?? '',/cambios desde la vista previa/);
+  ok(await admin.from('member_dues').delete().eq('id',concurrent.id),'reponer estado sintético');
 
   await page.goto(origin.origin+root+'?s=importar&modo=dues');
   await page.getByLabel('Planilla Excel o CSV').setInputFiles(fixture);
@@ -176,7 +191,7 @@ try {
   await page.getByLabel('Revisé las advertencias y los totales del lote').check();
   await page.getByRole('button',{name:'Confirmar lote'}).click();
   await page.getByRole('status').getByText(/Importación confirmada|lote ya estaba aplicado/).waitFor();
-  const historyRetry = ok(await treasurer.rpc('pilot_import_dues',{...duesArgs,p_apply:true}),'repetir lote de cuotas');
+  const historyRetry = ok(await treasurer.rpc('pilot_import_dues',{...duesArgs,p_apply:true,p_review:historicalDry.review}),'repetir lote de cuotas');
   assert.equal(historyRetry.repeated,true);
   const batches = ok(await president.rpc('pilot_import_batches',{p_junta:org.junta_id}),'bitácora de Presidencia');
   assert.ok(batches.some(batch=>batch.kind==='roster'&&batch.summary.new===350));

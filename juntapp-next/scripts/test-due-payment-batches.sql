@@ -124,6 +124,9 @@ SET published = true, content = '{"public":"v1"}'::jsonb, draft_content = '{"pub
 WHERE junta_id = '11111111-1111-4111-8111-111111111111'::uuid;
 
 RESET ROLE;
+-- These synthetic treasurers also hold an explicit roster-read delegation.
+UPDATE public.junta_mandates SET custom_capabilities=array_remove(juntapp_private.junta_capabilities('tesorero'),'finance.reverse')||ARRAY['roster.read']
+WHERE account_id IN (:'actor_id'::uuid,:'dirigente_b_id'::uuid);
 SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', :'actor_id', false);
 SELECT set_config('request.jwt.claim.role', 'authenticated', false);

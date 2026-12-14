@@ -6,6 +6,8 @@ DECLARE
   signature text;
   server_functions text[] := ARRAY[
     'search_pay_addresses(text,text)',
+    'guest_due_checkout(text,text,date[],bigint)',
+    'guest_due_result(text,text,uuid,text)',
     'open_pay_address(text,text,text)',
     'create_due_payment_batch(uuid,uuid,date[],text,uuid)',
     'claim_due_batch_checkout(uuid,text)',
@@ -48,17 +50,23 @@ DECLARE
     'public.junta_can(uuid,text)'::regprocedure, 'public.my_junta_mandates()'::regprocedure,
     'public.junta_mandate_candidates(uuid)'::regprocedure,
     'public.change_junta_mandate(uuid,uuid,text,timestamptz)'::regprocedure,
+    'public.configure_junta_mandate(uuid,uuid,text,timestamptz,text[],boolean)'::regprocedure,
+    'public.junta_mandate_permissions(uuid)'::regprocedure,
+    'public.deactivate_legacy_member(uuid,uuid)'::regprocedure,
+    'public.authorize_member_invitation(uuid,text,text)'::regprocedure,
     'public.directory_page(uuid,text,text,text,integer,integer,uuid)'::regprocedure,
     'public.directory_save_household(uuid,uuid,text,text)'::regprocedure,
     'public.directory_save_member(uuid,uuid,jsonb,text)'::regprocedure,
     'public.directory_end_membership(uuid,uuid,text)'::regprocedure,
+    'public.directory_affiliation_history(uuid,uuid)'::regprocedure,
+    'public.directory_readmit_member(uuid,uuid,date,text)'::regprocedure,
     'public.directory_import(uuid,jsonb,boolean)'::regprocedure,
     'public.directory_claim_account(text)'::regprocedure,
     'public.portal_entitled(uuid)'::regprocedure,
     'public.manage_pay_pass(uuid,uuid,text,text,text,boolean,uuid)'::regprocedure,
     'public.pilot_import_batches(uuid)'::regprocedure,
     'public.pilot_import_roster(uuid,text,jsonb,boolean)'::regprocedure,
-    'public.pilot_import_dues(uuid,text,integer,jsonb,boolean)'::regprocedure,
+    'public.pilot_import_dues(uuid,text,integer,jsonb,boolean,text)'::regprocedure,
     'public.pilot_treasury_grid(uuid,date,integer,text,text,text,integer,integer)'::regprocedure,
     'public.pilot_treasury_receipt(uuid,uuid)'::regprocedure,
     'public.pilot_issue_qr_batch(uuid,text,jsonb)'::regprocedure
@@ -201,6 +209,14 @@ DECLARE
   owner_profile uuid := 'aaaa2222-2222-4222-8222-222222222222';
   test_key text := 'local-fixture-key';
 BEGIN
+  PERFORM set_config('request.headers',jsonb_build_object('x-juntapp-audit-actor',owner_profile)::text,true);
+  BEGIN
+    PERFORM public.connect_mercadopago_junta_account(target_junta, owner_profile, 4810001,
+      'local-fixture-token', NULL, NULL, NULL, test_key);
+    RAISE EXCEPTION 'A commercially pending organization connected a payment provider';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  UPDATE public.juntas SET subscription_status='authorized' WHERE id=target_junta;
   PERFORM public.connect_mercadopago_junta_account(target_junta, owner_profile, 4810001,
     'local-fixture-token', NULL, NULL, NULL, test_key);
   IF (SELECT access_token FROM public.get_mercadopago_junta_account(target_junta, test_key))
