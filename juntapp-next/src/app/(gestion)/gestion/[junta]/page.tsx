@@ -64,7 +64,7 @@ export default async function GestionPage({params,searchParams}:{params:Promise<
       const selectedHome=detail?.household_id ? {id:detail.household_id,address:detail.address ?? 'Domicilio actual'} : undefined;
       return <>
         <div className="g-tools">
-          <form className="g-filter" method="get"><input type="hidden" name="s" value="socios" /><label>Buscar socios<input type="search" name="q" defaultValue={q} placeholder="Nombre, RUT o inscripción" /></label><label>Estado<select name="status" defaultValue={status}><option value="all">Todos</option><option value="active">Activos</option><option value="archived">Históricos</option></select></label><button className="g-button g-secondary">Buscar</button></form>
+          <form className="g-filter" method="get"><input type="hidden" name="s" value="socios" /><label>Buscar socios<input type="search" name="q" defaultValue={q} placeholder="Nombre, RUT o N.º" /></label><label>Estado<select name="status" defaultValue={status}><option value="all">Todos</option><option value="active">Activos</option><option value="archived">Históricos</option></select></label><button className="g-button g-secondary">Buscar</button></form>
           <div className="g-tools-actions"><a className="g-button g-secondary" href={'/api/gestion/export?'+new URLSearchParams({junta,q,status})}>Exportar CSV</a>{has('roster.write') && <Link className="g-button" href={link({action:'new',id:null})}>Inscribir socio</Link>}</div>
         </div>
         {showForm && <section className="g-surface g-record"><div className="g-surface-head"><h2>{detail?'Editar socio':'Nueva inscripción'}</h2><Link href={link({id:null,action:null})}>Cerrar ficha</Link></div>
