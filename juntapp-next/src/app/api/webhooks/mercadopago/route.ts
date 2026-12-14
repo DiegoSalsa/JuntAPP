@@ -13,11 +13,10 @@ function validSignature(request: Request, dataId: string) {
   const requestId = request.headers.get('x-request-id');
   if (!secret || !signature || !requestId) return false;
   const parts = Object.fromEntries(signature.split(',').map((part) => part.trim().split('=')));
-  if (!parts.ts || !parts.v1) return false;
+  if (!/^\d+$/.test(parts.ts ?? '') || !/^[a-f0-9]{64}$/i.test(parts.v1 ?? '')) return false;
   const manifest = `id:${dataId.toLowerCase()};request-id:${requestId};ts:${parts.ts};`;
-  const expected = createHmac('sha256', secret).update(manifest).digest('hex');
-  if (expected.length !== parts.v1.length) return false;
-  return timingSafeEqual(Buffer.from(expected), Buffer.from(parts.v1));
+  const expected = createHmac('sha256', secret).update(manifest).digest();
+  return timingSafeEqual(expected, Buffer.from(parts.v1, 'hex'));
 }
 
 async function recordEvent(eventId: string, juntaId: string, payload: unknown) {

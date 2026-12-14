@@ -13,16 +13,18 @@ export const BILLING_MODE_LABELS: Record<JuntaBillingMode, string> = {
 };
 
 export function isJuntaTrialExpired(junta: JuntaAccessState, now = new Date()) {
+  const endsAt = Date.parse(junta.trial_ends_at ?? '');
   return (
     junta.subscription_status === 'authorized' &&
     junta.billing_mode === 'trial_then_subscription' &&
-    Boolean(junta.trial_ends_at) &&
-    new Date(junta.trial_ends_at!).getTime() <= now.getTime()
+    Number.isFinite(endsAt) && endsAt <= now.getTime()
   );
 }
 
 export function juntaHasActiveAccess(junta: JuntaAccessState, now = new Date()) {
-  return junta.subscription_status === 'authorized' && !isJuntaTrialExpired(junta, now);
+  return junta.subscription_status === 'authorized' && (
+    junta.billing_mode !== 'trial_then_subscription' || Date.parse(junta.trial_ends_at ?? '') > now.getTime()
+  );
 }
 
 export function addCalendarMonths(date: Date, months: number) {

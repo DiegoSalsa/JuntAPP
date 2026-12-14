@@ -17,6 +17,7 @@ const signed = `${b64json({ alg: 'HS256', typ: 'JWT' })}.${b64json({ role: 'serv
 const serviceToken = `${signed}.${hmac(jwtSecret, signed)}`;
 const codeSecret = randomBytes(32).toString('hex');
 const sessionSecret = randomBytes(32).toString('hex');
+const webhookSecret = randomBytes(32).toString('hex');
 const config = readFileSync(new URL('../src/lib/superadmin-config.ts', import.meta.url), 'utf8');
 const email = config.match(/email: '([^']+)'/)?.[1];
 assert.ok(email);
@@ -49,7 +50,8 @@ const app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '
   env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1',
     NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${bridge.address().port}`,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: 'local-test-anon-key', SUPABASE_SERVICE_ROLE_KEY: serviceToken,
-    SUPERADMIN_CODE_SECRET: codeSecret, SUPERADMIN_SESSION_SECRET: sessionSecret },
+    SUPERADMIN_CODE_SECRET: codeSecret, SUPERADMIN_SESSION_SECRET: sessionSecret,
+    MERCADOPAGO_WEBHOOK_SECRET: webhookSecret },
   stdio: ['ignore', 'ignore', 'ignore'],
 });
 const base = `http://127.0.0.1:${appPort}`;
@@ -61,6 +63,18 @@ try {
     if (!ready) await new Promise((resolve) => setTimeout(resolve, 350));
   }
   assert.ok(ready, 'Next did not start');
+
+  const requestId = randomUUID();
+  const oldTimestamp = '1700000000';
+  const paymentDataId = '9988776655';
+  const webhook = (signature) => fetch(`${base}/api/webhooks/mercadopago?type=payment&data.id=${paymentDataId}`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-request-id': requestId, 'x-signature': signature },
+    body: JSON.stringify({ user_id: '68254831' }), // Merchant absent from the disposable database.
+  });
+  assert.equal((await webhook(`ts=${oldTimestamp},v1=${'é'.repeat(64)}`)).status, 401);
+  const signature = createHmac('sha256', webhookSecret)
+    .update(`id:${paymentDataId};request-id:${requestId};ts:${oldTimestamp};`).digest('hex');
+  assert.equal((await webhook(`ts=${oldTimestamp},v1=${signature}`)).status, 200);
 
   const nonce = randomUUID();
   const code = '618204';
@@ -90,7 +104,7 @@ try {
   const afterLogout = await fetch(`${base}/superadmin`, { headers: { cookie }, redirect: 'manual' });
   assert.ok([303, 307].includes(afterLogout.status));
   assert.equal(new URL(afterLogout.headers.get('location'), base).pathname, '/superadmin/login');
-  console.log('Real Next.js and PostgREST: one concurrent OTP verification won and logout revoked server access. Email delivery was not exercised.');
+  console.log('Real Next.js and PostgREST: malformed webhook signature rejected, signed historical envelope accepted, one concurrent OTP verification won and logout revoked server access. External payments and email were not exercised.');
 } finally {
   app.kill();
   bridge.closeAllConnections();

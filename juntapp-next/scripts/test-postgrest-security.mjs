@@ -77,9 +77,23 @@ for (const [jwt, own, foreign] of [[memberA, juntaA, juntaB], [memberB, juntaB, 
 
 const actorHeader = { 'x-juntapp-audit-actor': officialA };
 const period = sql("SELECT (date_trunc('month', now()) + interval '9 months')::date");
+const ownHome = '22222222-2222-4222-8222-222222222222';
+const ownEntry = { junta_id: juntaA, type: 'egreso', description: 'Caja de prueba', amount: 500, date: period, created_by: officialA };
+assert.equal((await call('/transactions', memberA, ownEntry)).status, 201);
+assert.equal((await call('/transactions', memberA, { ...ownEntry, created_by: officialB })).status, 403);
+assert.equal((await call('/transactions', memberA, { ...ownEntry, junta_id: juntaB })).status, 403);
+assert.equal((await call('/transactions', memberA, { ...ownEntry, provider_transaction_id: 'test' })).status, 403);
+const manualScope = { p_junta_id: juntaA, p_household_id: ownHome, p_periods: [period], p_actor: officialA };
+for (const boardPosition of ['secretario', 'dirigente']) {
+  sql(`SET request.jwt.claim.role='service_role'; UPDATE public.profiles SET board_position='${boardPosition}' WHERE id='${officialA}'`);
+  assert.equal((await call('/transactions', memberA, ownEntry)).status, 403);
+  assert.equal((await call('/rpc/record_manual_due_payment_batch', service, { ...manualScope, p_method: 'cash' }, actorHeader)).status, 403);
+  assert.equal((await call('/rpc/reverse_manual_household_dues', service, manualScope, actorHeader)).status, 403);
+}
+sql(`SET request.jwt.claim.role='service_role'; UPDATE public.profiles SET board_position='tesorero' WHERE id='${officialA}'`);
 const batchRequest = {
   p_junta_id: juntaA,
-  p_household_id: '22222222-2222-4222-8222-222222222222',
+  p_household_id: ownHome,
   p_periods: [period],
   p_request_key: `audit-concurrency-${randomUUID()}`,
   p_created_by: officialA,
@@ -149,10 +163,19 @@ assert.deepEqual(await redeem(exhausted), { status: 200, data: false });
 const limiter = async (key) => {
   const response = await call('/rpc/consume_rate_limit', service, { p_key: key, p_limit: 2, p_window_seconds: 60 });
   assert.equal(response.status, 200);
-  return response.data[0].allowed;
+  return response.data[0];
 };
 for (const key of [`audit-account:${email}`, `audit-ip:192.0.2.12:${email}`]) {
-  assert.deepEqual([await limiter(key), await limiter(key), await limiter(key)], [true, true, false]);
+  const verifyWindow = async () => {
+    const attempts = await Promise.all(Array.from({ length: 24 }, () => limiter(key)));
+    assert.deepEqual(attempts.filter(({ allowed }) => allowed).map(({ remaining }) => remaining).sort(), [0, 1]);
+    assert.ok(attempts.filter(({ allowed }) => !allowed).every(({ remaining }) => remaining === 0));
+    assert.equal(new Set(attempts.map(({ reset_at }) => reset_at)).size, 1);
+    assert.equal(sql(`SELECT hits FROM public.rate_limit_buckets WHERE bucket_key='${key}'`), '2');
+  };
+  await verifyWindow();
+  sql(`UPDATE public.rate_limit_buckets SET expires_at=now()-interval '1 second' WHERE bucket_key='${key}'`);
+  await verifyWindow();
 }
 
 sql(`UPDATE public.superadmin_sessions SET revoked_at=now() WHERE email='${email}'`);

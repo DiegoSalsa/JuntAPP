@@ -7,6 +7,7 @@ import { rateLimit } from '@/lib/rate-limit';
 import { publicAppUrl, sendEmailBestEffort } from '@/lib/email';
 import { duePaymentTemplate } from '@/lib/email-templates';
 import { sendPushToUsers } from '@/lib/web-push';
+import { canManageTreasury } from '@/lib/board';
 
 const manualDueSchema = z.object({
   householdId: z.uuid(),
@@ -24,9 +25,9 @@ export async function POST(request: Request) {
   }
   const parsed = manualDueSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Selecciona una acción y medio de pago válidos.' }, { status: 400 });
-  const { data: currentProfile } = await supabase.from('profiles').select('junta_id, role, membership_status').eq('id', user.id).eq('membership_status', 'active').single();
-  if (!currentProfile || currentProfile.role !== 'dirigente') {
-    return NextResponse.json({ error: 'Solo la directiva puede registrar pagos manuales.' }, { status: 403 });
+  const { data: currentProfile } = await supabase.from('profiles').select('junta_id, role, board_position').eq('id', user.id).eq('membership_status', 'active').single();
+  if (!currentProfile || !canManageTreasury(currentProfile)) {
+    return NextResponse.json({ error: 'Solo Presidencia o Tesorería pueden registrar o revertir pagos manuales.' }, { status: 403 });
   }
 
   const admin = createAdminClient(user.id);
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
       p_method: parsed.data.method,
       p_actor: user.id,
     });
-    if (batchError) return NextResponse.json({ error: batchError.message }, { status: 409 });
+    if (batchError) return NextResponse.json({ error: batchError.message }, { status: batchError.code === '42501' ? 403 : 409 });
     const [{ data: recipients }, { data: junta }, { data: receipt }] = await Promise.all([
       admin.from('profiles').select('id, name, email').eq('household_id', target.id).eq('membership_status', 'active'),
       admin.from('juntas').select('name, monthly_due_amount').eq('id', target.junta_id).single(),
@@ -78,6 +79,6 @@ export async function POST(request: Request) {
     p_periods: periods,
     p_actor: user.id,
   });
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  if (error) return NextResponse.json({ error: error.message }, { status: error.code === '42501' ? 403 : 400 });
   return NextResponse.json({ success: true, transactionId, status: 'pendiente' });
 }
