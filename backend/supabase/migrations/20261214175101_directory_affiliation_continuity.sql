@@ -5,7 +5,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
   FROM public.directory_memberships selected JOIN public.directory_memberships m
     ON (m.junta_id,m.person_id)=(selected.junta_id,selected.person_id)
   WHERE selected.junta_id=p_junta AND selected.id=p_membership AND public.junta_can(p_junta,'roster.read')
-  ORDER BY m.created_at DESC,m.id LIMIT 100
+  ORDER BY m.ended_at DESC NULLS FIRST,m.joined_on DESC NULLS LAST,m.id LIMIT 100
 $$;
 
 CREATE FUNCTION public.directory_readmit_member(p_junta uuid,p_previous uuid,p_joined date,p_registration text DEFAULT NULL)
