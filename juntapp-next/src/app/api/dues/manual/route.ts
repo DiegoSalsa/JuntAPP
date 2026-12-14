@@ -7,7 +7,6 @@ import { rateLimit } from '@/lib/rate-limit';
 import { publicAppUrl, sendEmailBestEffort } from '@/lib/email';
 import { duePaymentTemplate } from '@/lib/email-templates';
 import { sendPushToUsers } from '@/lib/web-push';
-import { canManageTreasury } from '@/lib/board';
 
 const manualDueSchema = z.object({
   householdId: z.uuid(),
@@ -25,20 +24,22 @@ export async function POST(request: Request) {
   }
   const parsed = manualDueSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Selecciona una acción y medio de pago válidos.' }, { status: 400 });
-  const { data: currentProfile } = await supabase.from('profiles').select('junta_id, role, board_position').eq('id', user.id).eq('membership_status', 'active').single();
-  if (!currentProfile || !canManageTreasury(currentProfile)) {
+  const { data: mandates } = await supabase.rpc('my_junta_mandates');
+  const allowed = new Set(((mandates ?? []) as {junta_id:string;capabilities:string[]}[])
+    .filter(mandate => mandate.capabilities.includes('finance.manual')).map(mandate => mandate.junta_id));
+  if (!allowed.size) {
     return NextResponse.json({ error: 'Solo Presidencia o Tesorería pueden registrar o revertir pagos manuales.' }, { status: 403 });
   }
 
   const admin = createAdminClient(user.id);
   const { data: target } = await admin.from('households').select('id, junta_id').eq('id', parsed.data.householdId).maybeSingle();
-  if (!target || target.junta_id !== currentProfile.junta_id) {
+  if (!target || !allowed.has(target.junta_id)) {
     return NextResponse.json({ error: 'Domicilio no encontrado en tu junta.' }, { status: 404 });
   }
   const periods = [...new Set(parsed.data.periods ?? [`${currentChileBillingPeriod()}-01`])].sort();
   if (parsed.data.action === 'paid') {
     const { data: batchResult, error: batchError } = await admin.rpc('record_manual_due_payment_batch', {
-      p_junta_id: currentProfile.junta_id,
+      p_junta_id: target.junta_id,
       p_household_id: target.id,
       p_periods: periods,
       p_method: parsed.data.method,
@@ -75,7 +76,7 @@ export async function POST(request: Request) {
   }
   const { data: transactionId, error } = await admin.rpc('reverse_manual_household_dues', {
     p_household_id: target.id,
-    p_junta_id: currentProfile.junta_id,
+    p_junta_id: target.junta_id,
     p_periods: periods,
     p_actor: user.id,
   });

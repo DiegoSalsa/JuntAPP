@@ -12,6 +12,7 @@ import BrandMark from '@/components/brand/BrandMark';
 const navigation = [
   { route: 'inicio', label: 'Inicio', icon: 'home' },
   { route: 'socios', label: 'Socios', icon: 'users' },
+  { route: 'gestion', label: 'Panel de directiva', icon: 'users' },
   { route: 'tesoreria', label: 'Caja', icon: 'money' },
   { route: 'consultas', label: 'Consultas', icon: 'vote' },
   { route: 'comunicaciones', label: 'Avisos', icon: 'mail' },
@@ -45,13 +46,17 @@ export default function OriginalDashboardShell({ profile, junta, trialEndsAt, ch
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const hasWebsitePlan = ['web', 'juntapp_web'].includes(junta?.subscription_plan ?? '');
   const visibleNavigation = navigation
-    .filter((item) => item.route === 'mi-pagina' ? hasWebsitePlan : junta?.subscription_plan !== 'web')
+    .filter((item) => {
+      if (item.route === 'gestion') return profile.role === 'dirigente';
+      if (item.route === 'mi-pagina') return hasWebsitePlan;
+      return junta?.subscription_plan !== 'web';
+    })
     .map((item) => item.route === 'mi-pagina' && profile.role === 'vecino'
       ? { ...item, label: 'Web de la Junta', href: `/sitio/${junta?.slug}` }
       : { ...item, href: `/${item.route}` });
   const navGroups = [
     { label: 'Tu comunidad', items: visibleNavigation.filter((item) => ['inicio', 'socios'].includes(item.route)) },
-    { label: 'Gestión', items: visibleNavigation.filter((item) => ['tesoreria', 'consultas'].includes(item.route)) },
+    { label: 'Gestión', items: visibleNavigation.filter((item) => ['tesoreria', 'consultas', 'gestion'].includes(item.route)) },
     { label: 'Comunicación', items: visibleNavigation.filter((item) => ['comunicaciones', 'mi-pagina'].includes(item.route)) },
   ].filter((group) => group.items.length);
   const mobilePrimaryNavigation = visibleNavigation.filter((item) => ['inicio', 'socios', 'tesoreria', 'consultas'].includes(item.route));

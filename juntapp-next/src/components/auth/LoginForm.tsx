@@ -17,7 +17,7 @@ function isAuthNetworkError(message: string) {
   return /failed to fetch|load failed|networkerror|network request failed|could not resolve hostname|err_name_not_resolved/i.test(message);
 }
 
-export default function LoginForm() {
+export default function LoginForm({destinoGestion=false}:{destinoGestion?:boolean}) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -47,7 +47,12 @@ export default function LoginForm() {
         return;
       }
 
+      if (destinoGestion) { router.push('/gestion'); router.refresh(); return; }
       const { data: profile } = await withTimeout(supabase.from('profiles').select('role, juntas(subscription_plan)').eq('id', authData.user.id).single(), AUTH_REQUEST_TIMEOUT_MS);
+      if (!profile) {
+        const {data:mandates}=await withTimeout(supabase.rpc('my_junta_mandates'),AUTH_REQUEST_TIMEOUT_MS);
+        if(Array.isArray(mandates)&&mandates.length){router.push('/gestion');router.refresh();return;}
+      }
       const junta = Array.isArray(profile?.juntas) ? profile.juntas[0] : profile?.juntas;
       router.push(profile?.role === 'dirigente' && junta?.subscription_plan === 'web' ? '/mi-pagina' : '/inicio');
       router.refresh();

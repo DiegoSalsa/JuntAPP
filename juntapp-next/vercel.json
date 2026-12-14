@@ -1,5 +1,5 @@
 {
-  "git": { "deploymentEnabled": { "fix/auditoria-integral-juntapp-diciembre": false } },
+  "git": { "deploymentEnabled": { "fix/auditoria-integral-juntapp-diciembre": false, "feature/juntapp-2.0": false } },
   "crons": [
     {
       "path": "/api/cron/subscription-trials",

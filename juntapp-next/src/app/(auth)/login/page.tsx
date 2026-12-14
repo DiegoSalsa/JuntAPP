@@ -4,6 +4,7 @@ import OriginalAuthFrame from '@/components/auth/OriginalAuthFrame';
 
 export const metadata: Metadata = { title: 'Iniciar sesión — JuntAPP' };
 
-export default function LoginPage() {
-  return <OriginalAuthFrame active="login"><LoginForm /></OriginalAuthFrame>;
+export default async function LoginPage({searchParams}:{searchParams:Promise<{destino?:string}>}) {
+  const {destino}=await searchParams;
+  return <OriginalAuthFrame active="login"><LoginForm destinoGestion={destino==='gestion'} /></OriginalAuthFrame>;
 }

@@ -1,0 +1,206 @@
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { createClient } from '@/lib/supabase/server';
+import { positions, qrDemoEnabled, requireMandate, uuidPattern } from '@/lib/junta-v2';
+import { currentChileBillingPeriod } from '@/lib/billing-period';
+import ActionForm from '@/components/gestion/ActionForm';
+import HomeField from '@/components/gestion/HomeField';
+import ManualPayment from '@/components/gestion/ManualPayment';
+import ImportMembers from '@/components/gestion/ImportMembers';
+import PayPassAdmin from '@/components/gestion/PayPassAdmin';
+import WebsiteBuilder from '@/components/website/WebsiteBuilder';
+import { endMember, removePortalEntry, saveHome, saveMandate, saveMember, savePortalEntry } from './actions';
+import '@/components/website/builder.css';
+
+const PAGE_SIZE=15;
+const money=new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP'});
+const dateLabel=(date:string|null)=>date ? new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeZone:'UTC'}).format(new Date(date)) : '—';
+const menu=[
+  {key:'socios',label:'Socios',cap:'roster.read',icon:'users'},
+  {key:'domicilios',label:'Domicilios',cap:'homes.read',icon:'home'},
+  {key:'directiva',label:'Cargos y permisos',cap:'mandates.manage',icon:'key'},
+  {key:'portal',label:'Portal público',cap:'portal.edit',icon:'globe'},
+];
+const kinds={activity:'Actividad',benefit:'Beneficio',board:'Directiva',transparency:'Transparencia'};
+const roleLabel=(role:string)=>positions[role as keyof typeof positions] ?? role;
+type HistoryRow={name?:string;address?:string;started_at:string;ended_at:string|null;source:string};
+type Member={id:string;name:string;rut:string|null;registration_number:string|null;joined_on:string;ended_at:string|null;exit_reason:string|null;source:string;email:string|null;phone:string|null;account_id:string|null;household_id:string|null;address?:string;history?:HistoryRow[]};
+type Home={id:string;address:string;address_line?:string;unit:string|null;resident_count?:number;history?:HistoryRow[];dues?:{period:string;amount:number;status:string;payment_source?:string}[]};
+type Entry={id:string;kind:keyof typeof kinds;title:string;body:string;event_on:string|null;document_path:string|null;published:boolean};
+type PageData<T>={rows:T[];total:number;detail:T|null};
+type Query={s?:string;q?:string;status?:string;page?:string;id?:string;action?:string};
+const dueStatus:Record<string,string>={paid:'Pagada',pending:'Pendiente',preference_created:'En proceso',rejected:'Rechazada',refunded:'Reembolsada'};
+
+export default async function GestionPage({params,searchParams}:{params:Promise<{junta:string}>;searchParams:Promise<Query>}) {
+  const [{junta},query]=await Promise.all([params,searchParams]);
+  const mandate=await requireMandate(junta);
+  const has=(cap:string)=>mandate.capabilities.includes(cap);
+  const accessible=menu.filter(item=>has(item.cap));
+  const tab=accessible.find(item=>item.key===query.s) ?? (query.s==='editor' && has('portal.edit') ? accessible.find(item=>item.key==='portal') : accessible[0]);
+  const section=query.s==='editor' && tab?.key==='portal' ? 'editor' : tab?.key;
+  const title=section==='editor' ? 'Diseño y noticias' : tab?.label ?? 'Panel de directiva';
+  const q=(query.q??'').slice(0,150);
+  const status=['active','archived'].includes(query.status??'') ? query.status! : 'all';
+  const page=Math.min(10000,Math.max(1,parseInt(query.page??'1',10)||1));
+  const selected=uuidPattern.test(query.id??'') ? query.id! : null;
+  const root='/gestion/'+junta;
+  const link=(values:Record<string,string|number|null>)=>{
+    const search=new URLSearchParams();
+    for(const [key,val] of Object.entries({s:section,q,status,page,...values})) if(val!==null && val!==undefined && val!=='') search.set(key,String(val));
+    return root+'?'+search.toString();
+  };
+  const client=await createClient();
+
+  async function renderContent() {
+    if (section==='socios') {
+      const [listing,homesResult]=await Promise.all([
+        client.rpc('directory_page',{p_junta:junta,p_kind:'members',p_query:q,p_state:status,p_offset:(page-1)*PAGE_SIZE,p_limit:PAGE_SIZE,p_selected:selected}),
+        (selected || query.action==='new') ? client.rpc('directory_page',{p_junta:junta,p_kind:'homes',p_limit:20}) : Promise.resolve({data:null}),
+      ]);
+      if(listing.error) return <p role="alert" className="g-alert">No se pudo cargar el padrón. Vuelve a intentarlo.</p>;
+      const {rows,total,detail}=listing.data as PageData<Member>;
+      const homes=(homesResult.data?.rows??[]) as Home[];
+      const showForm=(query.action==='new' || Boolean(detail && !detail.ended_at)) && has('roster.write');
+      const selectedHome=detail?.household_id ? {id:detail.household_id,address:detail.address ?? 'Domicilio actual'} : undefined;
+      return <>
+        <div className="g-tools">
+          <form className="g-filter" method="get"><input type="hidden" name="s" value="socios" /><label>Buscar socios<input type="search" name="q" defaultValue={q} placeholder="Nombre, RUT o inscripción" /></label><label>Estado<select name="status" defaultValue={status}><option value="all">Todos</option><option value="active">Activos</option><option value="archived">Históricos</option></select></label><button className="g-button g-secondary">Buscar</button></form>
+          <div className="g-tools-actions"><a className="g-button g-secondary" href={'/api/gestion/export?'+new URLSearchParams({junta,q,status})}>Exportar CSV</a>{has('roster.write') && <Link className="g-button" href={link({action:'new',id:null})}>Inscribir socio</Link>}</div>
+        </div>
+        {showForm && <section className="g-surface g-record"><div className="g-surface-head"><h2>{detail?'Editar socio':'Nueva inscripción'}</h2><Link href={link({id:null,action:null})}>Cerrar ficha</Link></div>
+          <ActionForm action={saveMember.bind(null,junta,detail?.id??null)} label={detail?'Guardar cambios':'Guardar inscripción'}>
+            <div className="g-fields">
+              <label>Nombre completo<input name="name" defaultValue={detail?.name} required maxLength={180} /></label>
+              <label>RUT <small>Opcional</small><input name="rut" defaultValue={detail?.rut??''} placeholder="Sin puntos o con guion" /></label>
+              <label>Correo <small>Opcional</small><input type="email" name="email" defaultValue={detail?.email??''} /></label>
+              <label>Teléfono <small>Opcional</small><input name="phone" type="tel" defaultValue={detail?.phone??''} maxLength={40} /></label>
+              <label>Fecha de incorporación<input type="date" name="joined_on" defaultValue={detail?.joined_on ?? new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())} required /></label>
+              <label>Número de inscripción <small>Opcional</small><input name="registration_number" defaultValue={detail?.registration_number??''} maxLength={50} /></label>
+              <HomeField junta={junta} homes={homes} initial={selectedHome} />
+            </div>
+          </ActionForm>
+        </section>}
+        {selected && !detail && <p role="status">El registro seleccionado no está disponible.</p>}
+        {detail && <section className="g-surface g-record"><div className="g-surface-head"><h2>Historial de {detail.name}</h2><Link href={link({id:null})}>Cerrar ficha</Link></div>
+          <p>{detail.ended_at?'Baja del '+dateLabel(detail.ended_at)+'. '+detail.exit_reason:'Afiliación activa desde '+dateLabel(detail.joined_on)+'.'} {detail.account_id?'Cuenta vinculada.':'Sin cuenta de acceso.'}</p>
+          <History rows={detail.history} />
+          {showForm && <details className="g-disclosure"><summary>Dar de baja</summary><ActionForm action={endMember.bind(null,junta,detail.id)} label="Confirmar baja" danger><label>Motivo<textarea name="reason" minLength={3} maxLength={500} required /></label></ActionForm></details>}
+        </section>}
+        {query.action==='import' && has('roster.write') && <section className="g-surface g-record"><div className="g-surface-head"><h2>Importar padrón</h2><Link href={link({action:null})}>Cerrar importación</Link></div><ImportMembers junta={junta} /></section>}
+        <section className="g-surface"><div className="g-surface-head"><h2>Padrón de socios <small>{total} {total===1?'registro':'registros'}</small></h2>{has('roster.write') && <Link href={link({action:'import',id:null})}>Importar Excel o CSV</Link>}</div>
+          {rows.length ? <div className="g-table-scroll"><table><thead><tr><th scope="col">Socio</th><th scope="col">Domicilio</th><th scope="col">Incorporación</th><th scope="col">Estado</th><th scope="col"><span className="g-sr">Operación</span></th></tr></thead><tbody>
+            {rows.map(row=><tr key={row.id}><td><strong>{row.name}</strong><small>{row.rut??'Sin RUT registrado'}{row.registration_number?' · N.º '+row.registration_number:''}</small></td><td>{row.address??'Sin domicilio'}</td><td>{dateLabel(row.joined_on)}</td><td><span className={'g-status '+(row.ended_at?'is-muted':'')}>{row.ended_at?'Histórico':'Activo'}</span></td><td><Link aria-label={'Abrir ficha de '+row.name} href={link({id:row.id,action:null})}>Abrir ficha</Link></td></tr>)}
+          </tbody></table></div> : <p className="g-empty">No hay socios que coincidan con estos filtros.</p>}
+          <Pagination page={page} total={total} link={link} />
+        </section>
+      </>;
+    }
+    if(section==='domicilios') {
+      const {data,error}=await client.rpc('directory_page',{p_junta:junta,p_kind:'homes',p_query:q,p_offset:(page-1)*PAGE_SIZE,p_limit:PAGE_SIZE,p_selected:selected});
+      if(error) return <p role="alert" className="g-alert">No pudimos cargar los domicilios.</p>;
+      const {rows,total,detail}=data as PageData<Home>;
+      return <>
+        <div className="g-tools"><form className="g-filter" method="get"><input type="hidden" name="s" value="domicilios" /><label>Buscar dirección<input type="search" name="q" defaultValue={q} placeholder="Calle, número o unidad" /></label><button className="g-button g-secondary">Buscar</button></form>{has('homes.write')&&<Link className="g-button" href={link({action:'new',id:null})}>Agregar domicilio</Link>}</div>
+        {(query.action==='new'||detail) && <section className="g-surface g-record"><div className="g-surface-head"><h2>{detail?.address??'Nuevo domicilio'}</h2><Link href={link({id:null,action:null})}>Cerrar ficha</Link></div>
+          {has('homes.write') && <ActionForm action={saveHome.bind(null,junta,detail?.id??null)} label={detail?'Guardar domicilio':'Crear domicilio'}>
+            <div className="g-fields"><label>Calle y número<input name="address" required defaultValue={detail?.address_line} maxLength={180} /></label><label>Unidad <small>Opcional</small><input name="unit" placeholder="Depto. 12, casa B…" defaultValue={detail?.unit??''} maxLength={40} /></label></div>
+          </ActionForm>}
+          {detail?.history && <><h3>Residentes e historial</h3><History rows={detail.history} /></>}
+          {detail?.dues && <><h3>Historial de cuotas</h3>{detail.dues.length?<div className="g-table-scroll"><table><thead><tr><th scope="col">Período</th><th scope="col">Monto</th><th scope="col">Estado</th></tr></thead><tbody>{detail.dues.map(d=><tr key={d.period}><td>{dateLabel(d.period)}</td><td>{money.format(d.amount)}</td><td>{dueStatus[d.status]??d.status}</td></tr>)}</tbody></table></div>:<p>Este domicilio no tiene cuotas registradas.</p>}</>}
+          {detail && has('finance.manual') && <details className="g-disclosure"><summary>Registrar pago manual</summary><ManualPayment household={detail.id} defaultMonth={currentChileBillingPeriod()} /></details>}
+          {detail && has('qr.manage') && qrDemoEnabled() && <PayPassAdmin junta={junta} household={detail.id} slug={mandate.slug} />}
+        </section>}
+        <section className="g-surface"><div className="g-surface-head"><h2>Domicilios <small>{total} {total===1?'registro':'registros'}</small></h2></div>
+          {rows.length?<div className="g-table-scroll"><table><thead><tr><th scope="col">Dirección</th><th scope="col">Unidad</th><th scope="col">Residentes</th><th scope="col"><span className="g-sr">Operación</span></th></tr></thead><tbody>{rows.map(row=><tr key={row.id}><td><strong>{row.address_line}</strong></td><td>{row.unit??'—'}</td><td>{row.resident_count}</td><td><Link aria-label={'Ver domicilio '+row.address} href={link({id:row.id,action:null})}>Ver domicilio</Link></td></tr>)}</tbody></table></div>:<p className="g-empty">No encontramos domicilios con esa dirección.</p>}
+          <Pagination page={page} total={total} link={link}/>
+        </section>
+      </>;
+    }
+    if(section==='directiva'){
+      const [grants,people]=await Promise.all([
+        client.from('junta_mandates').select('id,account_id,position,starts_at,expires_at,revoked_at').eq('junta_id',junta).order('starts_at',{ascending:false}).limit(100),
+        client.rpc('junta_mandate_candidates',{p_junta:junta}),
+      ]);
+      if(grants.error||people.error) return <p className="g-alert" role="alert">No pudimos cargar los cargos de la junta.</p>;
+      const accounts=new Map(((people.data??[]) as {account_id:string;name:string}[]).map(row=>[row.account_id,row.name]));
+      for(const grant of grants.data??[]) if(!accounts.has(grant.account_id)) accounts.set(grant.account_id,'Cuenta de directiva');
+      return <>
+        <section className="g-surface g-record"><div className="g-surface-head"><h2>Asignar, traspasar o revocar un cargo</h2></div>
+          <p>El cargo da acceso al panel de esta junta. La afiliación y el historial del domicilio se gestionan en sus propias fichas.</p>
+          <ActionForm action={saveMandate.bind(null,junta)} label="Guardar cargo"><div className="g-fields">
+            <label>Cuenta<select name="account" required><option value="">Selecciona una cuenta</option>{[...accounts].map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+            <label>Cargo<select name="position">{Object.entries(positions).map(([key,label])=><option key={key} value={key}>{label}</option>)}<option value="">Revocar cargo</option></select></label>
+            <label>Vigente hasta <small>Opcional. Presidencia no vence</small><input name="expiry" type="date" /></label>
+            <label className="g-checkbox"><input name="confirm" type="checkbox" /> Confirmo el traspaso si selecciono Presidencia</label>
+          </div></ActionForm>
+        </section>
+        <section className="g-surface"><div className="g-surface-head"><h2>Historial de cargos</h2></div><div className="g-table-scroll"><table><thead><tr><th scope="col">Cuenta</th><th scope="col">Cargo</th><th scope="col">Desde</th><th scope="col">Estado</th></tr></thead><tbody>{grants.data?.map(row=><tr key={row.id}><td>{accounts.get(row.account_id)}</td><td>{roleLabel(row.position)}</td><td>{dateLabel(row.starts_at)}</td><td>{row.revoked_at?'Revocado':row.expires_at&&Date.parse(row.expires_at)<=Date.now()?'Vencido':'Vigente'}</td></tr>)}</tbody></table></div></section>
+      </>;
+    }
+    if(section==='editor'){
+      const [entitlement,site]=await Promise.all([client.rpc('portal_entitled',{p_junta:junta}),client.from('website_pages').select('*').eq('junta_id',junta).maybeSingle()]);
+      if(!entitlement.data) return <p className="g-empty">La junta no tiene habilitado el sitio web.</p>;
+      if(site.error) return <p className="g-alert" role="alert">No pudimos cargar el editor.</p>;
+      return <><p><Link href={link({s:'portal',id:null})}>← Volver a contenidos</Link></p><WebsiteBuilder juntaId={junta} juntaName={mandate.name} slug={mandate.slug} plan="juntapp_web" initial={site.data} canPublish={has('portal.publish')} skipNotification /></>;
+    }
+    if(section==='portal'){
+      const [entitlement,entries]=await Promise.all([client.rpc('portal_entitled',{p_junta:junta}),client.from('portal_entries').select('*').eq('junta_id',junta).order('created_at',{ascending:false}).limit(100)]);
+      if(!entitlement.data) return <p className="g-empty">La junta no tiene habilitado el portal público.</p>;
+      if(entries.error) return <p className="g-alert" role="alert">No pudimos leer los contenidos.</p>;
+      const listing=(entries.data??[]) as Entry[];
+      const entry=listing.find(item=>item.id===selected);
+      return <>
+        <div className="g-tools"><div className="g-tools-actions"><Link className="g-button g-secondary" href={'/junta/'+mandate.slug}>Ver portal</Link><Link className="g-button g-secondary" href={link({s:'editor',id:null,action:null})}>Diseño y noticias</Link></div><Link className="g-button" href={link({action:'new',id:null})}>Nuevo contenido</Link></div>
+        {(query.action==='new'||entry) && <section className="g-surface g-record"><div className="g-surface-head"><h2>{entry?'Editar contenido':'Nuevo contenido'}</h2><Link href={link({id:null,action:null})}>Cerrar</Link></div>
+          <ActionForm action={savePortalEntry.bind(null,junta,entry?.id??null)} label="Guardar contenido"><div className="g-fields">
+            <label>Sección<select name="kind" defaultValue={entry?.kind}>{Object.entries(kinds).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+            <label>Título<input name="title" defaultValue={entry?.title} maxLength={160} required /></label>
+            <label>Fecha <small>Opcional</small><input type="date" name="event_on" defaultValue={entry?.event_on??''} /></label>
+            <label>PDF <small>Solo Transparencia</small><input type="file" name="document" accept="application/pdf,.pdf" />{entry?.document_path && <small>Hay un PDF asociado.</small>}</label>
+            <label className="g-wide">Descripción<textarea name="body" defaultValue={entry?.body} maxLength={3000} /></label>
+            {has('portal.publish') && <label className="g-checkbox"><input type="checkbox" name="published" defaultChecked={entry?.published} /> Publicar en el portal público</label>}
+          </div></ActionForm>
+          {entry && <details className="g-disclosure"><summary>Retirar contenido</summary><ActionForm action={removePortalEntry.bind(null,junta,entry.id)} label="Confirmar retiro" danger><p>El contenido dejará de estar disponible en el portal.</p></ActionForm></details>}
+        </section>}
+        <section className="g-surface"><div className="g-surface-head"><h2>Contenidos del portal</h2></div>
+          {listing.length?<div className="g-table-scroll"><table><thead><tr><th scope="col">Título</th><th scope="col">Sección</th><th scope="col">Estado</th><th scope="col"><span className="g-sr">Operación</span></th></tr></thead><tbody>{listing.map(item=><tr key={item.id}><td><strong>{item.title}</strong></td><td>{kinds[item.kind]}</td><td><span className={'g-status '+(item.published?'':'is-muted')}>{item.published?'Publicado':'Borrador'}</span></td><td>{(!item.published||has('portal.publish'))&&<Link href={link({id:item.id,action:null})}>Editar</Link>}</td></tr>)}</tbody></table></div>:<p className="g-empty">Todavía no hay actividades, documentos ni beneficios.</p>}
+        </section>
+      </>;
+    }
+    return <p className="g-empty">Tu cargo no tiene secciones habilitadas.</p>;
+  }
+
+  async function signOut(){
+    'use server';
+    await (await createClient()).auth.signOut();
+    redirect('/login?destino=gestion');
+  }
+
+  return <div className="g-shell">
+    <a className="g-skip" href="#gestion-contenido">Ir a contenido</a>
+    <aside className="g-sidebar">
+      <Link className="g-brand" href="/gestion"><span className="g-brand-logo">J</span><span>JuntAPP</span></Link>
+      <div className="g-junta"><strong>{mandate.name}</strong><span>{roleLabel(mandate.position)}</span></div>
+      <nav aria-label="Gestión de la junta">
+        {accessible.map(item=><Link key={item.key} href={root+'?s='+item.key} aria-current={tab?.key===item.key?'page':undefined}><Icon kind={item.icon}/>{item.label}</Link>)}
+      </nav>
+      <div className="g-side-footer"><Link href="/gestion">Cambiar de junta</Link><form action={signOut}><button>Cerrar sesión</button></form></div>
+    </aside>
+    <main id="gestion-contenido" className="g-main">
+      <header className="g-header"><div><span className="g-context">{mandate.name}</span><h1>{title}</h1><p>{section==='socios'?'Administra inscripciones, bajas y residencias.':section==='domicilios'?'Consulta viviendas, residentes y cuotas por dirección.':section==='directiva'?'Otorga y revoca acceso administrativo.':section==='portal'?'Administra qué contenidos puede ver la comunidad.':'Personaliza la portada, el contacto y las noticias.'}</p></div></header>
+      {await renderContent()}
+    </main>
+  </div>;
+}
+
+function History({rows}:{rows?:HistoryRow[]}) {
+  return rows?.length ? <ul className="g-history">{rows.map((item,index)=><li key={index}><strong>{item.name??item.address}</strong><span>{dateLabel(item.started_at)} · {item.ended_at?dateLabel(item.ended_at):'Vigente'}{item.source==='legacy'?' · Histórico':''}</span></li>)}</ul>:<p>Sin residencias registradas.</p>;
+}
+function Pagination({page,total,link}:{page:number;total:number;link:(query:Record<string,string|number|null>)=>string}) {
+  const pages=Math.max(1,Math.ceil(total/PAGE_SIZE));
+  return <nav className="g-pagination" aria-label="Paginación">{page>1?<Link href={link({page:page-1,id:null,action:null})}>Anterior</Link>:<span/>}<span>Página {page} de {pages}</span>{page<pages?<Link href={link({page:page+1,id:null,action:null})}>Siguiente</Link>:<span/>}</nav>;
+}
+function Icon({kind}:{kind:string}) {
+  const paths:Record<string,string>={users:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-4M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0m7 0a4 4 0 0 1-3 4',home:'M3 10l9-7 9 7v10H3z M9 20v-7h6v7',key:'M15.5 14a5.5 5.5 0 1 0-4-9.3 5.5 5.5 0 0 0-1 6.4l-7 7v3h3l2-2v-2h2l2.4-2.4',globe:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM2 12h20m-10-10a15 15 0 0 1 0 20 15 15 0 0 1 0-20'};
+  return <svg viewBox="0 0 24 24" aria-hidden="true" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round"><path d={paths[kind]}/></svg>;
+}
