@@ -53,7 +53,13 @@ DECLARE
     'public.directory_import(uuid,jsonb,boolean)'::regprocedure,
     'public.directory_claim_account(text)'::regprocedure,
     'public.portal_entitled(uuid)'::regprocedure,
-    'public.manage_pay_pass(uuid,uuid,text,text,text,boolean,uuid)'::regprocedure
+    'public.manage_pay_pass(uuid,uuid,text,text,text,boolean,uuid)'::regprocedure,
+    'public.pilot_import_batches(uuid)'::regprocedure,
+    'public.pilot_import_roster(uuid,text,jsonb,boolean)'::regprocedure,
+    'public.pilot_import_dues(uuid,text,integer,jsonb,boolean)'::regprocedure,
+    'public.pilot_treasury_grid(uuid,date,integer,text,text,text,integer,integer)'::regprocedure,
+    'public.pilot_treasury_receipt(uuid,uuid)'::regprocedure,
+    'public.pilot_issue_qr_batch(uuid,text,jsonb)'::regprocedure
   ]::oid[];
   routine oid;
 BEGIN
