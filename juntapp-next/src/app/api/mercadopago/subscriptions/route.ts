@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { hasJuntaCapability } from '@/lib/junta-access';
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import {
@@ -40,7 +41,7 @@ export async function POST(request: Request) {
   const rawJunta = Array.isArray(profile?.juntas) ? profile.juntas[0] : profile?.juntas;
   if (!profile || !rawJunta) return NextResponse.json({ error: 'Registro pendiente no encontrado.' }, { status: 404 });
   const junta = await expireJuntaTrialIfNeeded(rawJunta);
-  if (profile.role !== 'dirigente' || junta.owner_id !== user.id) {
+  if (junta.owner_id !== user.id || !(await hasJuntaCapability(supabase, junta.id, 'billing.manage'))) {
     return NextResponse.json({ error: 'Solo quien creó la junta puede administrar su suscripción.' }, { status: 403 });
   }
   if (juntaHasActiveAccess(junta)) {

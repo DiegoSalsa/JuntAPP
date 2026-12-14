@@ -2,6 +2,8 @@
 
 import { revalidatePath } from 'next/cache';
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { currentChileBillingPeriod } from '@/lib/billing-period';
 import { createClient } from '@/lib/supabase/server';
 import { requireMandate, safeDirectoryError, uuidPattern } from '@/lib/junta-v2';
 
@@ -26,6 +28,18 @@ export async function endMember(junta: string, id: string, _state: Result, form:
   return {message:'Baja registrada. El historial permanece disponible.'};
 }
 
+export async function readmitMember(junta: string, previous: string, _state: Result, form: FormData): Promise<Result> {
+  await requireMandate(junta,'roster.write');
+  const joined = z.iso.date().safeParse(value(form,'joined_on'));
+  if (!joined.success) return {error:'Indica la fecha de la nueva inscripción.'};
+  const {data,error} = await (await createClient()).rpc('directory_readmit_member',{
+    p_junta:junta,p_previous:previous,p_joined:joined.data,p_registration:value(form,'registration_number') || null,
+  });
+  if(error) return {error:safeDirectoryError(error)};
+  revalidatePath('/gestion/'+junta);
+  return {message:'Nueva inscripción registrada.',href:'/gestion/'+junta+'?s=socios&id='+data};
+}
+
 export async function saveHome(junta: string, id: string | null, _state: Result, form: FormData): Promise<Result> {
   await requireMandate(junta, 'homes.write');
   const { data,error } = await (await createClient()).rpc('directory_save_household',{
@@ -42,9 +56,12 @@ export async function saveMandate(junta: string, _state: Result, form: FormData)
   if (!uuidPattern.test(account)) return {error:'Selecciona una cuenta de esta junta.'};
   const role=value(form,'position') || null;
   const expiry=value(form,'expiry');
+  if (!role && value(form,'confirmRevocation')!=='on') return {error:'Confirma la revocación antes de guardar.'};
   if (role==='presidente' && value(form,'confirm')!=='on') return {error:'Confirma el traspaso antes de asignar Presidencia.'};
-  const { error } = await (await createClient()).rpc('change_junta_mandate',{
+  const { error } = await (await createClient()).rpc('configure_junta_mandate',{
     p_junta:junta,p_account:account,p_position:role,p_expires_at:role && expiry ? expiry+' 23:59:59 America/Santiago' : null,
+    p_capabilities: value(form,'custom')==='on' ? form.getAll('capability').map(String) : null,
+    p_confirm_transfer: value(form,'confirm')==='on',
   });
   if (error) return {error:safeDirectoryError(error)};
   revalidatePath('/gestion/'+junta);
@@ -87,4 +104,27 @@ export async function removePortalEntry(junta: string, id: string): Promise<Resu
   revalidatePath('/gestion/'+junta);
   revalidatePath('/junta/'+mandate.slug);
   return {message:'Contenido retirado.'};
+}
+
+const ledgerMovement = z.object({
+  type: z.enum(['ingreso','egreso']),
+  amount: z.coerce.number().int().min(1).max(100_000_000),
+  date: z.iso.date(),
+  account: z.enum(['cash','bank']),
+  category: z.enum(['aportes','actividades','servicios','insumos','otros']),
+  description: z.string().trim().min(3).max(240),
+});
+
+export async function saveLedgerMovement(junta: string, _state: Result, form: FormData): Promise<Result> {
+  await requireMandate(junta, 'finance.ledger');
+  const parsed = ledgerMovement.safeParse(Object.fromEntries(form));
+  if (!parsed.success || parsed.data.date.slice(0,7)>currentChileBillingPeriod()) return { error: 'Revisa los datos y la fecha del movimiento.' };
+  const client = await createClient();
+  const { data: { user } } = await client.auth.getUser();
+  if (!user) return { error: 'Tu sesión se cerró. Vuelve a ingresar.' };
+  const { account, ...movement } = parsed.data;
+  const { error } = await client.from('transactions').insert({ ...movement, junta_id:junta, account_code:account, created_by:user.id });
+  if (error) return { error: safeDirectoryError(error) };
+  revalidatePath('/gestion/'+junta);
+  return { message:'Movimiento registrado en el libro de caja.' };
 }

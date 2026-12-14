@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { hasJuntaCapability } from '@/lib/junta-access';
 import { createClient } from '@/lib/supabase/server';
 import { mercadoPagoApiHeaders, syncMercadoPagoSubscription } from '@/lib/mercadopago';
 import { rateLimit } from '@/lib/rate-limit';
@@ -14,7 +15,7 @@ export async function POST() {
   const { data: profile } = await supabase.from('profiles').select('role, juntas(*)').eq('id', user.id).single();
   const junta = Array.isArray(profile?.juntas) ? profile.juntas[0] : profile?.juntas;
   if (!profile || !junta) return NextResponse.json({ error: 'Junta no encontrada.' }, { status: 404 });
-  if (profile.role !== 'dirigente' || junta.owner_id !== user.id) {
+  if (junta.owner_id !== user.id || !(await hasJuntaCapability(supabase, junta.id, 'billing.manage'))) {
     return NextResponse.json({ error: 'Solo quien creó la junta puede cancelar la suscripción.' }, { status: 403 });
   }
   if (!junta.mercadopago_subscription_id) {

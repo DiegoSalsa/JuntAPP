@@ -1,11 +1,13 @@
 import { after, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { resolveJuntaAccess } from '@/lib/junta-access';
 import { rateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { processPendingPushJobs, queuePushNotification } from '@/lib/web-push';
 
 const schema = z.object({
+  juntaId: z.uuid().optional(),
   category: z.enum(['urgente', 'asamblea', 'beneficio', 'general']),
   title: z.string().trim().min(5).max(160),
   content: z.string().trim().min(10).max(4000),
@@ -20,21 +22,22 @@ export async function POST(request: Request) {
   }
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Revisa la categoría, título y mensaje.' }, { status: 400 });
-  const { data: profile } = await supabase.from('profiles').select('id, junta_id, role, name').eq('id', user.id).single();
-  if (!profile || profile.role !== 'dirigente') return NextResponse.json({ error: 'Solo la directiva puede publicar.' }, { status: 403 });
+  const junta = await resolveJuntaAccess(supabase, user.id, 'community.publish', parsed.data.juntaId);
+  if (!junta) return NextResponse.json({ error: 'Solo la directiva puede publicar.' }, { status: 403 });
+  const { data: profile } = await supabase.from('profiles').select('name').eq('id', user.id).eq('junta_id', junta).maybeSingle();
 
   const admin = createAdminClient();
-  const { data: announcement, error } = await admin.from('announcements').insert({
-    junta_id: profile.junta_id,
+  const { data: announcement, error } = await supabase.from('announcements').insert({
+    junta_id: junta,
     category: parsed.data.category,
     title: parsed.data.title,
     content: parsed.data.content,
-    author: profile.name,
+    author: profile?.name ?? 'Directiva',
     date: new Date().toISOString().slice(0, 10),
   }).select('id').single();
-  if (error || !announcement) return NextResponse.json({ error: error?.message ?? 'No fue posible publicar.' }, { status: 400 });
+  if (error || !announcement) return NextResponse.json({ error: error?.message ?? 'No fue posible publicar.' }, { status: error?.code === '42501' ? 403 : 400 });
 
-  const { data: recipients } = await admin.from('profiles').select('id').eq('junta_id', profile.junta_id);
+  const { data: recipients } = await admin.from('profiles').select('id').eq('junta_id', junta).eq('membership_status', 'active');
   const userIds = (recipients ?? []).map((recipient) => recipient.id);
   const notificationType = parsed.data.category === 'asamblea' ? 'asamblea' : parsed.data.category === 'urgente' ? 'seguridad' : 'general';
   if (userIds.length) {
@@ -49,7 +52,7 @@ export async function POST(request: Request) {
     })));
   }
   const push = await queuePushNotification({
-    juntaId: profile.junta_id,
+    juntaId: junta,
     eventKey: `announcement:${announcement.id}`,
     notificationType,
     recipientUserIds: userIds,

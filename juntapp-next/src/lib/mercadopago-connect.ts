@@ -94,7 +94,7 @@ async function storeAccount(juntaId: string, token: OAuthTokenResponse, actorId:
     p_expires_at: expiresAt,
     p_encryption_key: encryptionKey,
   };
-  const { error } = await createAdminClient().rpc('connect_mercadopago_junta_account', { ...params, p_actor_id: actorId });
+  const { error } = await createAdminClient(actorId).rpc('connect_mercadopago_junta_account', { ...params, p_actor_id: actorId });
   if (error) throw new Error(error.message);
 }
 

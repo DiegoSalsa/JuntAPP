@@ -13,11 +13,11 @@ export async function POST() {
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('junta_id, role, board_position')
+    .select('junta_id')
     .eq('id', user.id)
     .eq('membership_status', 'active')
     .single();
-  const allowed = profile && (await supabase.rpc('junta_can',{p_junta:profile.junta_id,p_capability:'finance.manual'})).data;
+  const allowed = profile && (await supabase.rpc('junta_can',{p_junta:profile.junta_id,p_capability:'finance.reconcile'})).data;
   if (!profile || allowed !== true) {
     return NextResponse.json({ error: 'Solo Presidencia o Tesorería pueden sincronizar la cuenta.' }, { status: 403 });
   }

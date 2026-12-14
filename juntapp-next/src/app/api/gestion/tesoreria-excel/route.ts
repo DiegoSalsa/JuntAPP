@@ -15,6 +15,8 @@ export async function GET(request:NextRequest) {
   const client = await createClient();
   const {data:{user}} = await client.auth.getUser();
   if (!user) return NextResponse.json({error:'Sesión requerida.'},{status:401});
+  const { data: allowed } = await client.rpc('junta_can', { p_junta: junta, p_capability: 'finance.export' });
+  if (!allowed) return NextResponse.json({error:'No puedes descargar este informe.'},{status:403});
   const filters = treasuryQuery(Object.fromEntries(query));
   const page = 100;
   const first = await client.rpc('pilot_treasury_grid',gridArgs(junta,filters,0,page));

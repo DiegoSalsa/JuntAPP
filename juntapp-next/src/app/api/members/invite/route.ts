@@ -6,7 +6,8 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { authActionUrl, publicAppUrl, sendTransactionalEmail } from '@/lib/email';
 import { membershipInviteTemplate } from '@/lib/email-templates';
-import { assignableBoardPositionSchema, authorizeMemberInvite } from '@/lib/board-role';
+import { assignableBoardPositionSchema } from '@/lib/board-role';
+import { hasJuntaCapability } from '@/lib/junta-access';
 
 const memberSchema = z.object({
   name: z.string().trim().min(3).max(160),
@@ -38,7 +39,7 @@ export async function POST(request: Request) {
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('role, board_position, junta_id, juntas(invite_code, name)')
+    .select('junta_id, juntas(invite_code, name)')
     .eq('id', user.id)
     .single();
 
@@ -46,14 +47,14 @@ export async function POST(request: Request) {
   if (!profile || !junta?.invite_code) {
     return NextResponse.json({ error: 'Se requiere rol de dirigente.' }, { status: 403 });
   }
-  const inviteAuthorization = authorizeMemberInvite(profile, parsed.data.role, parsed.data.boardPosition);
-  if (!inviteAuthorization.ok) {
-    return NextResponse.json({ error: inviteAuthorization.error }, { status: inviteAuthorization.status });
+  const capability = parsed.data.role === 'dirigente' ? 'mandates.manage' : 'roster.write';
+  if (!(await hasJuntaCapability(supabase, profile.junta_id, capability))) {
+    return NextResponse.json({ error: 'Tu mandato no autoriza esta invitación.' }, { status: 403 });
   }
 
   try {
     const admin = createAdminClient(user.id);
-    const { error: authorizationError } = await admin.from('member_invitations').insert({ junta_id: profile.junta_id, email: parsed.data.email.toLowerCase(), rut: cleanRUT(parsed.data.rut), created_by: user.id });
+    const { error: authorizationError } = await supabase.rpc('authorize_member_invitation', { p_junta: profile.junta_id, p_email: parsed.data.email.toLowerCase(), p_rut: cleanRUT(parsed.data.rut) });
     if (authorizationError) return NextResponse.json({ error: authorizationError.message }, { status: 400 });
     const { data, error } = await admin.auth.admin.generateLink({
       type: 'invite',
@@ -72,18 +73,6 @@ export async function POST(request: Request) {
     });
 
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-    if (parsed.data.role === 'dirigente') {
-      const { error: roleError } = await admin.from('profiles').update({
-        role: 'dirigente',
-        board_position: parsed.data.boardPosition,
-        cuota_status: 'pendiente',
-      }).eq('id', data.user.id).eq('junta_id', profile.junta_id);
-      if (roleError) {
-        await admin.auth.admin.deleteUser(data.user.id);
-        const message = roleError.code === '23505' ? 'Ese cargo ya está ocupado en la junta.' : roleError.message;
-        return NextResponse.json({ error: message }, { status: 409 });
-      }
-    }
     try {
       const inviteEmail = membershipInviteTemplate({
         name: parsed.data.name,
@@ -99,6 +88,12 @@ export async function POST(request: Request) {
     } catch (error) {
       await admin.auth.admin.deleteUser(data.user.id);
       throw error;
+    }
+    if (parsed.data.role === 'dirigente') {
+      const { error: roleError } = await supabase.rpc('change_junta_mandate', {
+        p_junta: profile.junta_id, p_account: data.user.id, p_position: parsed.data.boardPosition,
+      });
+      if (roleError) return NextResponse.json({ error: 'Se envió la invitación. El cargo debe asignarse desde Cargos y permisos.' }, { status: 409 });
     }
     return NextResponse.json({ id: data.user.id }, { status: 201 });
   } catch (error) {

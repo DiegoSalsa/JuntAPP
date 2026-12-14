@@ -12,8 +12,8 @@ import {
 type Qr = { address:string; image:string; link:string };
 const pageSize = 20;
 
-export default function PilotTreasury({ junta, grid, filters, manual, qr }: {
-  junta:string; grid:Grid; filters:TreasuryFilters; manual:boolean; qr:boolean;
+export default function PilotTreasury({ junta, grid, filters, manual, canExport, qr }: {
+  junta:string; grid:Grid; filters:TreasuryFilters; manual:boolean; canExport:boolean; qr:boolean;
 }) {
   const router = useRouter();
   const root = '/gestion/'+junta;
@@ -77,8 +77,8 @@ export default function PilotTreasury({ junta, grid, filters, manual, qr }: {
       <button type="submit" className="g-button g-secondary">Aplicar filtros</button>
     </form>
     <div className="pilot-grid-actions">
-      <Link className="g-button g-secondary" href={root+'?s=importar&modo=dues'}>Importar cuotas</Link>
-      <a className="g-button g-secondary" href={'/api/gestion/tesoreria-excel?'+gridParams(filters)+'&junta='+junta}>Exportar Excel</a>
+      {manual && <Link className="g-button g-secondary" href={root+'?s=importar&modo=dues'}>Importar cuotas</Link>}
+      {canExport && <a className="g-button g-secondary" href={'/api/gestion/tesoreria-excel?'+gridParams(filters)+'&junta='+junta}>Exportar Excel</a>}
     </div>
     <section className="g-surface g-record">
       <div className="g-surface-head"><h2>Recaudación del período</h2></div>
@@ -111,7 +111,7 @@ export default function PilotTreasury({ junta, grid, filters, manual, qr }: {
               onChange={event=>setSelectedQr(current=>event.target.checked?[...current,home.id]:current.filter(id=>id!==home.id))}/>
               QR</label>}
           </th>{home.cells.map(cell=><td key={cell.period} className={'pilot-cell pilot-'+cell.state}>
-            {manual && ['overdue','current','future'].includes(cell.state) && cell.period<=lastPayable
+            {manual && ['overdue','current','future','refunded'].includes(cell.state) && cell.period<=lastPayable
               ? <label className="g-checkbox"><input type="checkbox"
                   aria-label={'Seleccionar '+home.address+' '+monthLabel(cell.period)}
                   checked={selectedHome===home.id&&selectedPeriods.includes(cell.period)}

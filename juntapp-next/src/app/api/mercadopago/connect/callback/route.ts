@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { hasJuntaCapability } from '@/lib/junta-access';
+import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { exchangeMercadoPagoAuthorization } from '@/lib/mercadopago-connect';
 import { mercadoPagoOAuthPkceEnabled } from '@/lib/mercadopago-connect';
@@ -30,18 +32,7 @@ export async function GET(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return treasuryRedirect(request, 'session_expired');
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('id, junta_id, role, board_position, juntas(owner_id)')
-    .eq('id', user.id)
-    .eq('membership_status', 'active')
-    .single();
-  const junta = Array.isArray(profile?.juntas) ? profile.juntas[0] : profile?.juntas;
-  const canConnect = Boolean(profile
-    && profile.junta_id === juntaId
-    && profile.role === 'dirigente'
-    && (junta?.owner_id === user.id || profile.board_position === 'presidente'));
-  if (!canConnect) return treasuryRedirect(request, 'forbidden');
+  if (!z.uuid().safeParse(juntaId).success || !(await hasJuntaCapability(supabase, juntaId, 'finance.connect'))) return treasuryRedirect(request, 'forbidden');
 
   try {
     await exchangeMercadoPagoAuthorization({

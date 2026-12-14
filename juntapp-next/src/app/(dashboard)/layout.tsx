@@ -25,6 +25,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
     throw new Error('No fue posible cargar el perfil.');
   }
   if (!profile) redirect('/login');
+  const { data: mandates, error: mandateError } = await supabase.rpc('my_junta_mandates');
+  if (mandateError) throw new Error('No fue posible verificar tu cargo.');
+  const mandate = (mandates ?? []).find((row: { junta_id: string }) => row.junta_id === profile.junta_id);
+  const effectiveProfile = { ...profile, role: mandate ? 'dirigente' : 'vecino', board_position: mandate?.position ?? null };
   const rawJunta = Array.isArray(profile.juntas) ? profile.juntas[0] : profile.juntas;
   if (!rawJunta) redirect('/registro/pago');
   const junta = await expireJuntaTrialIfNeeded(rawJunta);
@@ -33,7 +37,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <>
-      <OriginalDashboardShell profile={profile} junta={junta} trialEndsAt={trialEndsAt}>{children}</OriginalDashboardShell>
+      <OriginalDashboardShell profile={effectiveProfile} junta={junta} trialEndsAt={trialEndsAt}>{children}</OriginalDashboardShell>
     </>
   );
 }

@@ -10,7 +10,7 @@ export async function GET(request:NextRequest){
   const supabase=await createClient();
   const {data:{user}}=await supabase.auth.getUser();
   if(!user)return NextResponse.json({error:'Sesión requerida'},{status:401});
-  const {data:allowed}=await supabase.rpc('junta_can',{p_junta:junta,p_capability:'roster.read'});
+  const {data:allowed}=await supabase.rpc('junta_can',{p_junta:junta,p_capability:'roster.export'});
   if(!allowed)return NextResponse.json({error:'Acceso no autorizado'},{status:403});
   const rows=['Nombre;RUT;Correo;Teléfono;Incorporación;Inscripción;Domicilio;Estado'];
   const range=100;

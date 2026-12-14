@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { resolveJuntaAccess } from '@/lib/junta-access';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { rateLimit } from '@/lib/rate-limit';
@@ -10,20 +11,12 @@ export async function POST() {
   if (!(await rateLimit(`mercadopago-disconnect:${user.id}`, 3, 60_000)).allowed) {
     return NextResponse.json({ error: 'Espera un momento antes de reintentar.' }, { status: 429 });
   }
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('id, junta_id, role, board_position, juntas(owner_id)')
-    .eq('id', user.id)
-    .eq('membership_status', 'active')
-    .single();
-  const junta = Array.isArray(profile?.juntas) ? profile.juntas[0] : profile?.juntas;
-  const canDisconnect = profile?.role === 'dirigente'
-    && (junta?.owner_id === user.id || profile.board_position === 'presidente');
-  if (!profile || !canDisconnect) {
+  const junta = await resolveJuntaAccess(supabase, user.id, 'finance.connect');
+  if (!junta) {
     return NextResponse.json({ error: 'Solo la presidencia puede desconectar Mercado Pago.' }, { status: 403 });
   }
-  const { error } = await createAdminClient().rpc('disconnect_mercadopago_junta_account', {
-    p_junta_id: profile.junta_id,
+  const { error } = await createAdminClient(user.id).rpc('disconnect_mercadopago_junta_account', {
+    p_junta_id: junta,
     p_actor_id: user.id,
   });
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });

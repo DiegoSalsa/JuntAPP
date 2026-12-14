@@ -1,5 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { NextResponse } from 'next/server';
+import { resolveJuntaAccess } from '@/lib/junta-access';
+import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { buildMercadoPagoAuthorizationUrl, mercadoPagoOAuthPkceEnabled } from '@/lib/mercadopago-connect';
 
@@ -12,15 +14,10 @@ export async function GET(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Debes iniciar sesión.' }, { status: 401 });
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('id, junta_id, role, board_position, juntas(owner_id)')
-    .eq('id', user.id)
-    .single();
-  const junta = Array.isArray(profile?.juntas) ? profile.juntas[0] : profile?.juntas;
-  const canConnect = profile?.role === 'dirigente'
-    && (junta?.owner_id === user.id || profile.board_position === 'presidente');
-  if (!profile || !canConnect) {
+  const requested = new URL(request.url).searchParams.get('junta');
+  if (requested && !z.uuid().safeParse(requested).success) return NextResponse.json({ error: 'Junta inválida.' }, { status: 400 });
+  const junta = await resolveJuntaAccess(supabase, user.id, 'finance.connect', requested ?? undefined);
+  if (!junta) {
     return NextResponse.json({ error: 'Solo la presidencia puede conectar la cuenta de Mercado Pago.' }, { status: 403 });
   }
 
@@ -39,7 +36,7 @@ export async function GET(request: Request) {
     const options = { httpOnly: true, secure, sameSite: 'lax' as const, maxAge: 600, path: '/' };
     response.cookies.set('mp_oauth_state', state, options);
     if (verifier) response.cookies.set('mp_oauth_verifier', verifier, options);
-    response.cookies.set('mp_oauth_junta', profile.junta_id, options);
+    response.cookies.set('mp_oauth_junta', junta, options);
     return response;
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'No fue posible iniciar la conexión.' }, { status: 503 });

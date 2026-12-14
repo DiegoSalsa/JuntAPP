@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
-import { createAdminClient } from '@/lib/supabase/admin';
+import { resolveJuntaAccess } from '@/lib/junta-access';
 import { rateLimit } from '@/lib/rate-limit';
 
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -15,18 +15,12 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   }
   if (targetId === user.id) return NextResponse.json({ error: 'No puedes eliminar tu propia cuenta desde el padrón.' }, { status: 400 });
 
-  const { data: currentProfile } = await supabase.from('profiles').select('junta_id, role').eq('id', user.id).single();
-  if (!currentProfile || currentProfile.role !== 'dirigente') {
-    return NextResponse.json({ error: 'Solo la directiva puede eliminar vecinos.' }, { status: 403 });
+  const junta = await resolveJuntaAccess(supabase, user.id, 'roster.write');
+  if (!junta) return NextResponse.json({ error: 'No tienes permiso para dar de baja a socios.' }, { status: 403 });
+  const { data: name, error } = await supabase.rpc('deactivate_legacy_member', { p_junta: junta, p_account: targetId });
+  if (error) {
+    const status = error.code === '42501' ? 403 : error.code === 'P0002' ? 404 : 409;
+    return NextResponse.json({ error: status === 404 ? 'Socio no encontrado en tu junta.' : error.message }, { status });
   }
-  const admin = createAdminClient(user.id);
-  const { data: target } = await admin.from('profiles').select('id, junta_id, role, name').eq('id', targetId).maybeSingle();
-  if (!target || target.junta_id !== currentProfile.junta_id) return NextResponse.json({ error: 'Vecino no encontrado en tu junta.' }, { status: 404 });
-  if (target.role !== 'vecino') return NextResponse.json({ error: 'Los cargos de directiva deben administrarse antes de eliminar esa cuenta.' }, { status: 409 });
-
-  const { error } = await admin.from('profiles').update({ membership_status: 'inactive', inactive_at: new Date().toISOString(), inactive_reason: 'Baja solicitada por la directiva' }).eq('id', targetId).eq('junta_id', currentProfile.junta_id).eq('membership_status', 'active');
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-  const { error: authError } = await admin.auth.admin.updateUserById(targetId, { ban_duration: '876000h' });
-  if (authError) return NextResponse.json({ error: authError.message }, { status: 502 });
-  return NextResponse.json({ deactivated: true, name: target.name });
+  return NextResponse.json({ deactivated: true, name });
 }

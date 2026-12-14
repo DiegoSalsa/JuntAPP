@@ -3,14 +3,15 @@ import { z } from 'zod';
 import { rateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
+import { hasJuntaCapability } from '@/lib/junta-access';
 import { retryPushNotificationJob } from '@/lib/web-push';
 
 async function currentProfile() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
-  const { data: profile } = await supabase.from('profiles').select('id, junta_id, role').eq('id', user.id).single();
-  return profile;
+  const { data: profile } = await supabase.from('profiles').select('id, junta_id').eq('id', user.id).single();
+  return profile && { ...profile, canPublish: await hasJuntaCapability(supabase, profile.junta_id, 'community.publish') };
 }
 
 export async function GET() {
@@ -29,7 +30,7 @@ export async function GET() {
       notificationsEnabled: Boolean(personalSubscriptions?.length),
     },
   };
-  if (profile.role !== 'dirigente') return NextResponse.json(response);
+  if (!profile.canPublish) return NextResponse.json(response);
 
   const { data: members } = await admin.from('profiles').select('id').eq('junta_id', profile.junta_id);
   const memberIds = (members ?? []).map((member) => member.id);
@@ -59,7 +60,7 @@ export async function GET() {
 export async function POST(request: Request) {
   const profile = await currentProfile();
   if (!profile) return NextResponse.json({ error: 'No autorizado.' }, { status: 401 });
-  if (profile.role !== 'dirigente') return NextResponse.json({ error: 'Solo la directiva puede reintentar envíos.' }, { status: 403 });
+  if (!profile.canPublish) return NextResponse.json({ error: 'Solo la directiva puede reintentar envíos.' }, { status: 403 });
   if (!(await rateLimit(`push-retry:${profile.id}`, 10, 60_000)).allowed) {
     return NextResponse.json({ error: 'Espera un momento antes de reintentar.' }, { status: 429 });
   }

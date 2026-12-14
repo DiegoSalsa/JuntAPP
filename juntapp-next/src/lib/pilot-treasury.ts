@@ -1,10 +1,10 @@
 import { currentChileBillingPeriod } from './billing-period';
 
 export const states = {
-  all:'Todos',paid:'Pagada',overdue:'Vencida',current:'Del mes',future:'Futura',processing:'En proceso',unrecorded:'Sin registro',
+  all:'Todos',paid:'Pagada',overdue:'Vencida',current:'Del mes',future:'Futura',processing:'En proceso',refunded:'Devuelta o revertida',unrecorded:'Sin registro',
 } as const;
 export type DueState = Exclude<keyof typeof states, 'all'>;
-export type GridCell = {period:string;state:DueState;amount:number;source:'historical'|'manual'|'mercadopago'|null;receipt:string|null};
+export type GridCell = {period:string;state:DueState;amount:number;source:'historical'|'manual'|'mercadopago'|'sandbox'|null;receipt:string|null};
 export type GridHome = {id:string;address:string;street:string;residents:number;cells:GridCell[]};
 export type Grid = {
   rows:GridHome[];periods:string[];streets:string[];total:number;current:string;
@@ -13,7 +13,7 @@ export type Grid = {
 };
 export const currency = new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP'});
 export const monthLabel = (date:string) => new Intl.DateTimeFormat('es-CL',{month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(date));
-export const sourceLabel = (source:GridCell['source']) => source==='historical'?'Histórica':source==='manual'?'Manual':source==='mercadopago'?'Mercado Pago':'';
+export const sourceLabel = (source:GridCell['source']) => source==='historical'?'Histórica':source==='manual'?'Manual':source==='mercadopago'?'Mercado Pago':source==='sandbox'?'Proveedor simulado':'';
 
 export type TreasuryQuery = { from?:string; months?:string; q?:string; street?:string; status?:string; page?:string };
 export function treasuryQuery(query:TreasuryQuery) {

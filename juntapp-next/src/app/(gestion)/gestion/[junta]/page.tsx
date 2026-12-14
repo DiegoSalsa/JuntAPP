@@ -5,15 +5,19 @@ import { createClient } from '@/lib/supabase/server';
 import { positions, qrDemoEnabled, requireMandate, uuidPattern } from '@/lib/junta-v2';
 import { currentChileBillingPeriod } from '@/lib/billing-period';
 import ActionForm from '@/components/gestion/ActionForm';
+import MandateForm from '@/components/gestion/MandateForm';
+import { capabilityLabels } from '@/lib/junta-capability-labels';
 import HomeField from '@/components/gestion/HomeField';
 import ManualPayment from '@/components/gestion/ManualPayment';
 import ImportMembers from '@/components/gestion/ImportMembers';
 import PilotImport, { type Batch } from '@/components/gestion/PilotImport';
+import Ledger from '@/components/gestion/Ledger';
+import { ledgerFilters } from '@/lib/junta-ledger';
 import PilotTreasury from '@/components/gestion/PilotTreasury';
 import { gridArgs, treasuryQuery, type Grid, type TreasuryQuery } from '@/lib/pilot-treasury';
 import PayPassAdmin from '@/components/gestion/PayPassAdmin';
 import WebsiteBuilder from '@/components/website/WebsiteBuilder';
-import { endMember, removePortalEntry, saveHome, saveMandate, saveMember, savePortalEntry } from './actions';
+import { endMember, readmitMember, removePortalEntry, saveHome, saveLedgerMovement, saveMandate, saveMember, savePortalEntry } from './actions';
 import '@/components/website/builder.css';
 
 const PAGE_SIZE=15;
@@ -34,7 +38,7 @@ type Member={id:string;name:string;rut:string|null;registration_number:string|nu
 type Home={id:string;address:string;address_line?:string;unit:string|null;resident_count?:number;history?:HistoryRow[];dues?:{period:string;amount:number;status:string;payment_source?:string}[]};
 type Entry={id:string;kind:keyof typeof kinds;title:string;body:string;event_on:string|null;document_path:string|null;published:boolean};
 type PageData<T>={rows:T[];total:number;detail:T|null};
-type Query=TreasuryQuery & {s?:string;id?:string;action?:string;modo?:string};
+type Query=TreasuryQuery & {s?:string;id?:string;action?:string;modo?:string;vista?:string;desde?:string;hasta?:string;tipo?:string;buscar?:string};
 const dueStatus:Record<string,string>={paid:'Pagada',pending:'Pendiente',preference_created:'En proceso',rejected:'Rechazada',refunded:'Reembolsada'};
 
 export default async function GestionPage({params,searchParams}:{params:Promise<{junta:string}>;searchParams:Promise<Query>}) {
@@ -65,16 +69,24 @@ export default async function GestionPage({params,searchParams}:{params:Promise<
         initialMode={query.modo==='dues'?'dues':undefined} batches={(data??[]) as Batch[]}/>;
     }
     if (section==='cuotas') {
+      const cash = query.vista === 'caja';
+      const nav = <nav aria-label="Vistas de Tesorería" className="g-tools-actions">
+        <Link className="g-button g-secondary" aria-current={!cash ? 'page' : undefined} href={root+'?s=cuotas'}>Control de cuotas</Link>
+        <Link className="g-button g-secondary" aria-current={cash ? 'page' : undefined} href={root+'?s=cuotas&vista=caja'}>Libro de caja</Link>
+      </nav>;
+      if (cash) return <>{nav}<Ledger junta={junta} filters={ledgerFilters(query)}
+        action={has('finance.ledger') ? saveLedgerMovement.bind(null,junta) : undefined} canExport={has('finance.export')} /></>;
       const filters=treasuryQuery(query);
       const {data,error}=await client.rpc('pilot_treasury_grid',gridArgs(junta,filters,(filters.page-1)*20,20));
       if(error) return <p className="g-alert" role="alert">No pudimos cargar la cuadrícula. Revisa los filtros.</p>;
-      return <PilotTreasury key={filters.page+':'+filters.from+':'+filters.months+':'+filters.street+':'+filters.status}
-        junta={junta} grid={data as Grid} filters={filters} manual={has('finance.manual')} qr={has('qr.manage')&&qrDemoEnabled()}/>;
+      return <>{nav}<PilotTreasury key={filters.page+':'+filters.from+':'+filters.months+':'+filters.street+':'+filters.status}
+        junta={junta} grid={data as Grid} filters={filters} manual={has('finance.manual')} canExport={has('finance.export')} qr={has('qr.manage')&&qrDemoEnabled()}/></>;
     }
     if (section==='socios') {
-      const [listing,homesResult]=await Promise.all([
+      const [listing,homesResult,affiliations]=await Promise.all([
         client.rpc('directory_page',{p_junta:junta,p_kind:'members',p_query:q,p_state:status,p_offset:(page-1)*PAGE_SIZE,p_limit:PAGE_SIZE,p_selected:selected}),
         (selected || query.action==='new') ? client.rpc('directory_page',{p_junta:junta,p_kind:'homes',p_limit:20}) : Promise.resolve({data:null}),
+        selected ? client.rpc('directory_affiliation_history',{p_junta:junta,p_membership:selected}) : Promise.resolve({data:null,error:null}),
       ]);
       if(listing.error) return <p role="alert" className="g-alert">No se pudo cargar el padrón. Vuelve a intentarlo.</p>;
       const {rows,total,detail}=listing.data as PageData<Member>;
@@ -84,7 +96,7 @@ export default async function GestionPage({params,searchParams}:{params:Promise<
       return <>
         <div className="g-tools">
           <form className="g-filter" method="get"><input type="hidden" name="s" value="socios" /><label>Buscar socios<input type="search" name="q" defaultValue={q} placeholder="Nombre, RUT o N.º" /></label><label>Estado<select name="status" defaultValue={status}><option value="all">Todos</option><option value="active">Activos</option><option value="archived">Históricos</option></select></label><button className="g-button g-secondary">Buscar</button></form>
-          <div className="g-tools-actions"><a className="g-button g-secondary" href={'/api/gestion/export?'+new URLSearchParams({junta,q,status})}>Exportar CSV</a>{has('roster.write') && <Link className="g-button" href={link({action:'new',id:null})}>Inscribir socio</Link>}</div>
+          <div className="g-tools-actions">{has('roster.export') && <a className="g-button g-secondary" href={'/api/gestion/export?'+new URLSearchParams({junta,q,status})}>Exportar CSV</a>}{has('roster.write') && <Link className="g-button" href={link({action:'new',id:null})}>Inscribir socio</Link>}</div>
         </div>
         {showForm && <section className="g-surface g-record"><div className="g-surface-head"><h2>{detail?'Editar socio':'Nueva inscripción'}</h2><Link href={link({id:null,action:null})}>Cerrar ficha</Link></div>
           <ActionForm action={saveMember.bind(null,junta,detail?.id??null)} label={detail?'Guardar cambios':'Guardar inscripción'}>
@@ -102,7 +114,19 @@ export default async function GestionPage({params,searchParams}:{params:Promise<
         {selected && !detail && <p role="status">El registro seleccionado no está disponible.</p>}
         {detail && <section className="g-surface g-record"><div className="g-surface-head"><h2>Historial de {detail.name}</h2><Link href={link({id:null})}>Cerrar ficha</Link></div>
           <p>{detail.ended_at?'Baja del '+dateLabel(detail.ended_at)+'. '+detail.exit_reason:detail.joined_on?'Afiliación activa desde '+dateLabel(detail.joined_on)+'.':'Afiliación activa. Fecha de incorporación sin registrar.'} {detail.account_id?'Cuenta vinculada.':'Sin cuenta de acceso.'}</p>
+          {affiliations.data?.length>1 && <ul aria-label="Afiliaciones anteriores">
+            {(affiliations.data as {id:string;registration_number:string|null;joined_on:string|null;ended_at:string|null}[]).map(row=><li key={row.id}>
+              <Link href={link({id:row.id,action:null})}>{row.registration_number ? 'Inscripción '+row.registration_number : 'Inscripción'} · {dateLabel(row.joined_on)} · {row.ended_at ? 'Histórica' : 'Activa'}</Link>
+            </li>)}
+          </ul>}
           <History rows={detail.history} />
+          {detail.ended_at && has('roster.write') && !affiliations.error && !(affiliations.data??[]).some((row:{ended_at:string|null})=>!row.ended_at)
+            && <details className="g-disclosure"><summary>Nueva inscripción</summary>
+              <ActionForm action={readmitMember.bind(null,junta,detail.id)} label="Confirmar nueva inscripción">
+                <label>Fecha de reincorporación<input type="date" name="joined_on" required /></label>
+                <label>Nuevo número de inscripción <small>Opcional</small><input name="registration_number" maxLength={50} /></label>
+              </ActionForm>
+            </details>}
           {showForm && <details className="g-disclosure"><summary>Dar de baja</summary><ActionForm action={endMember.bind(null,junta,detail.id)} label="Confirmar baja" danger><label>Motivo<textarea name="reason" minLength={3} maxLength={500} required /></label></ActionForm></details>}
         </section>}
         {query.action==='import' && has('roster.write') && <section className="g-surface g-record"><div className="g-surface-head"><h2>Importar padrón</h2><Link href={link({action:null})}>Cerrar importación</Link></div><ImportMembers junta={junta} /></section>}
@@ -136,24 +160,35 @@ export default async function GestionPage({params,searchParams}:{params:Promise<
       </>;
     }
     if(section==='directiva'){
-      const [grants,people]=await Promise.all([
-        client.from('junta_mandates').select('id,account_id,position,starts_at,expires_at,revoked_at').eq('junta_id',junta).order('starts_at',{ascending:false}).limit(100),
+      const [grants,people,effective]=await Promise.all([
+        client.from('junta_mandates').select('id,account_id,position,starts_at,expires_at,revoked_at,granted_by,revoked_by,custom_capabilities').eq('junta_id',junta).order('starts_at',{ascending:false}).limit(100),
         client.rpc('junta_mandate_candidates',{p_junta:junta}),
+        client.rpc('junta_mandate_permissions',{p_junta:junta}),
       ]);
-      if(grants.error||people.error) return <p className="g-alert" role="alert">No pudimos cargar los cargos de la junta.</p>;
+      if(grants.error||people.error||effective.error) return <p className="g-alert" role="alert">No pudimos cargar los cargos de la junta.</p>;
       const accounts=new Map(((people.data??[]) as {account_id:string;name:string}[]).map(row=>[row.account_id,row.name]));
       for(const grant of grants.data??[]) if(!accounts.has(grant.account_id)) accounts.set(grant.account_id,'Cuenta de directiva');
+      const access = new Map(((effective.data??[]) as {account_id:string;capabilities:string[]}[]).map(row=>[row.account_id,row.capabilities]));
+      const current = (grants.data??[]).filter(row=>!row.revoked_at);
       return <>
         <section className="g-surface g-record"><div className="g-surface-head"><h2>Asignar, traspasar o revocar un cargo</h2></div>
-          <p>El cargo da acceso al panel de esta junta. La afiliación y el historial del domicilio se gestionan en sus propias fichas.</p>
-          <ActionForm action={saveMandate.bind(null,junta)} label="Guardar cargo"><div className="g-fields">
-            <label>Cuenta<select name="account" required><option value="">Selecciona una cuenta</option>{[...accounts].map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
-            <label>Cargo<select name="position">{Object.entries(positions).map(([key,label])=><option key={key} value={key}>{label}</option>)}<option value="">Revocar cargo</option></select></label>
-            <label>Vigente hasta <small>Opcional. Presidencia no vence</small><input name="expiry" type="date" /></label>
-            <label className="g-checkbox"><input name="confirm" type="checkbox" /> Confirmo el traspaso si selecciono Presidencia</label>
-          </div></ActionForm>
+          <MandateForm action={saveMandate.bind(null,junta)} accounts={[...accounts]} current={current} />
         </section>
-        <section className="g-surface"><div className="g-surface-head"><h2>Historial de cargos</h2></div><div className="g-table-scroll"><table><thead><tr><th scope="col">Cuenta</th><th scope="col">Cargo</th><th scope="col">Desde</th><th scope="col">Estado</th></tr></thead><tbody>{grants.data?.map(row=><tr key={row.id}><td>{accounts.get(row.account_id)}</td><td>{roleLabel(row.position)}</td><td>{dateLabel(row.starts_at)}</td><td>{row.revoked_at?'Revocado':row.expires_at&&Date.parse(row.expires_at)<=Date.now()?'Vencido':'Vigente'}</td></tr>)}</tbody></table></div></section>
+        <section className="g-surface"><div className="g-surface-head"><h2>Accesos actuales</h2></div>
+          <div className="g-table-scroll"><table><thead><tr><th scope="col">Cuenta</th><th scope="col">Cargo</th><th scope="col">Vencimiento</th><th scope="col">Permisos efectivos</th></tr></thead>
+            <tbody>{current.map(row=><tr key={row.id}><td>{accounts.get(row.account_id)}</td><td>{roleLabel(row.position)}</td>
+              <td>{row.expires_at ? dateLabel(row.expires_at) : 'Sin vencimiento'}</td>
+              <td>{access.get(row.account_id)?.map(cap=>capabilityLabels[cap]??cap).join(' · ') || 'Sin permisos efectivos'}</td>
+            </tr>)}</tbody></table></div>
+        </section>
+        <section className="g-surface"><div className="g-surface-head"><h2>Historial de cargos</h2></div>
+          <div className="g-table-scroll"><table><thead><tr><th scope="col">Cuenta</th><th scope="col">Cargo</th><th scope="col">Desde</th><th scope="col">Asignó</th><th scope="col">Permisos configurados</th><th scope="col">Revocación</th></tr></thead>
+            <tbody>{grants.data?.map(row=><tr key={row.id}><td>{accounts.get(row.account_id)}</td><td>{roleLabel(row.position)}</td>
+              <td>{dateLabel(row.starts_at)}</td><td>{row.granted_by ? accounts.get(row.granted_by) ?? 'Cuenta histórica' : 'Registro anterior'}</td>
+              <td>{row.custom_capabilities===null ? 'Predeterminados del cargo' : (row.custom_capabilities as string[]).map(cap=>capabilityLabels[cap]??cap).join(' · ') || 'Sin permisos'}</td>
+              <td>{row.revoked_at ? dateLabel(row.revoked_at)+' · '+(accounts.get(row.revoked_by)??'Cuenta histórica') : '—'}</td>
+            </tr>)}</tbody></table></div>
+        </section>
       </>;
     }
     if(section==='editor'){

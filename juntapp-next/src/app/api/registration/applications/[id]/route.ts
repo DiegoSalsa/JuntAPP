@@ -5,7 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import { rateLimit } from '@/lib/rate-limit';
 import { authActionUrl, publicAppUrl, sendEmailBestEffort, sendTransactionalEmail } from '@/lib/email';
 import { membershipInviteTemplate, membershipRejectedTemplate } from '@/lib/email-templates';
-import { canReviewMembershipApplications } from '@/lib/membership-review';
+import { resolveJuntaAccess } from '@/lib/junta-access';
 
 const decisionSchema = z.object({
   decision: z.enum(['approve', 'reject']),
@@ -22,24 +22,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const parsed = decisionSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'La decisión o su motivo no son válidos.' }, { status: 400 });
   const admin = createAdminClient(user.id);
-  const { data: reviewer } = await supabase.from('profiles').select('id, junta_id, role, board_position').eq('id', user.id).single();
-  if (!reviewer) return NextResponse.json({ error: 'No encontramos tu perfil en la directiva.' }, { status: 403 });
-  const [{ data: designatedSecretary }, { data: reviewerJunta }] = await Promise.all([
-    admin.from('profiles').select('id').eq('junta_id', reviewer.junta_id).eq('role', 'dirigente').eq('board_position', 'secretario').eq('membership_status', 'active').maybeSingle(),
-    admin.from('juntas').select('owner_id').eq('id', reviewer.junta_id).maybeSingle(),
-  ]);
-  if (!canReviewMembershipApplications(reviewer, Boolean(designatedSecretary), reviewerJunta?.owner_id ?? null)) {
-    return NextResponse.json({ error: designatedSecretary ? 'Solo Secretaría puede aceptar o rechazar solicitudes de ingreso.' : 'Mientras no exista Secretaría, solo Presidencia o el titular de la junta puede resolver solicitudes.' }, { status: 403 });
-  }
-  const { data: application } = await admin.from('membership_applications').select('*, juntas(invite_code, name)').eq('id', applicationId).eq('junta_id', reviewer.junta_id).maybeSingle();
+  const scope = await resolveJuntaAccess(supabase, user.id, 'membership.review');
+  if (!scope) return NextResponse.json({ error: 'No tienes permiso para resolver solicitudes.' }, { status: 403 });
+  const { data: application } = await admin.from('membership_applications').select('*, juntas(invite_code, name)').eq('id', applicationId).eq('junta_id', scope).maybeSingle();
   if (!application) return NextResponse.json({ error: 'Solicitud no encontrada.' }, { status: 404 });
   if (application.status !== 'pending') return NextResponse.json({ error: 'La solicitud ya fue resuelta.' }, { status: 409 });
   const junta = Array.isArray(application.juntas) ? application.juntas[0] : application.juntas;
 
   const reviewedAt = new Date().toISOString();
   if (parsed.data.decision === 'reject') {
-    const { error } = await admin.from('membership_applications').update({ status: 'rejected', reviewed_by: user.id, reviewed_at: reviewedAt, rejection_reason: parsed.data.reason, updated_at: reviewedAt }).eq('id', application.id).eq('status', 'pending');
+    const { data: rejected, error } = await admin.from('membership_applications').update({ status: 'rejected', reviewed_by: user.id, reviewed_at: reviewedAt, rejection_reason: parsed.data.reason, updated_at: reviewedAt }).eq('id', application.id).eq('status', 'pending').select('id').maybeSingle();
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (!rejected) return NextResponse.json({ error: 'La solicitud ya fue resuelta.' }, { status: 409 });
     const rejectionEmail = membershipRejectedTemplate({
       name: application.name,
       juntaName: junta?.name ?? 'tu junta vecinal',

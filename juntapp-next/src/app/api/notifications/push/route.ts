@@ -3,6 +3,8 @@ import { after, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { rateLimit } from '@/lib/rate-limit';
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { hasJuntaCapability } from '@/lib/junta-access';
 import { publicAppUrl, sendEmailBestEffort } from '@/lib/email';
 import { dueReminderTemplate } from '@/lib/email-templates';
 import { processPendingPushJobs, queuePushNotification } from '@/lib/web-push';
@@ -39,18 +41,22 @@ export async function POST(request: Request) {
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('id, junta_id, role, juntas(name, monthly_due_amount)')
+    .select('id, junta_id, juntas(name, monthly_due_amount)')
     .eq('id', user.id)
     .single();
 
-  if (!profile || profile.role !== 'dirigente') {
+  if (!profile || !(await hasJuntaCapability(supabase, profile.junta_id, 'community.publish'))) {
     return NextResponse.json({ error: 'Se requiere rol de dirigente' }, { status: 403 });
   }
 
-  const { data: recipients, error: recipientsError } = await supabase
+  if (parsed.data.onlyPending && !(await hasJuntaCapability(supabase, profile.junta_id, 'finance.read'))) {
+    return NextResponse.json({ error: 'Consultar el estado de cuotas requiere permiso de Tesorería.' }, { status: 403 });
+  }
+  const admin = createAdminClient(user.id);
+  const { data: recipients, error: recipientsError } = await admin
     .from('profiles')
     .select('id, household_id, name, email')
-    .eq('junta_id', profile.junta_id);
+    .eq('junta_id', profile.junta_id).eq('membership_status', 'active');
 
   if (recipientsError) {
     return NextResponse.json({ error: recipientsError.message }, { status: 500 });
@@ -69,7 +75,7 @@ export async function POST(request: Request) {
   }));
 
   if (rows.length) {
-    const { error: insertError } = await supabase.from('notifications').insert(rows);
+    const { error: insertError } = await admin.from('notifications').insert(rows);
     if (insertError) {
       return NextResponse.json({ error: insertError.message }, { status: 500 });
     }

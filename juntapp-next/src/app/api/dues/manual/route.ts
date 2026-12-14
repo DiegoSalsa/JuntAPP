@@ -26,7 +26,7 @@ export async function POST(request: Request) {
   if (!parsed.success) return NextResponse.json({ error: 'Selecciona una acción y medio de pago válidos.' }, { status: 400 });
   const { data: mandates } = await supabase.rpc('my_junta_mandates');
   const allowed = new Set(((mandates ?? []) as {junta_id:string;capabilities:string[]}[])
-    .filter(mandate => mandate.capabilities.includes('finance.manual')).map(mandate => mandate.junta_id));
+    .filter(mandate => mandate.capabilities.includes(parsed.data.action === 'paid' ? 'finance.manual' : 'finance.reverse')).map(mandate => mandate.junta_id));
   if (!allowed.size) {
     return NextResponse.json({ error: 'Solo Presidencia o Tesorería pueden registrar o revertir pagos manuales.' }, { status: 403 });
   }
