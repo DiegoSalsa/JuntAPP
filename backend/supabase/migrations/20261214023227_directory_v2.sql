@@ -158,9 +158,13 @@ CREATE FUNCTION juntapp_private.consume_directory_account_provision()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE code text := NEW.raw_user_meta_data->>'juntapp_provision_code';
 BEGIN
+  IF code IS NOT NULL THEN
+    NEW.raw_user_meta_data := NEW.raw_user_meta_data - 'juntapp_provision_code';
+  END IF;
+  IF TG_OP='UPDATE' THEN RETURN NEW; END IF;
+
   NEW.raw_app_meta_data := coalesce(NEW.raw_app_meta_data,'{}'::jsonb) - 'juntapp_account_only';
   IF code IS NULL THEN RETURN NEW; END IF;
-  NEW.raw_user_meta_data := NEW.raw_user_meta_data - 'juntapp_provision_code';
   IF code !~ '^[A-Za-z0-9_-]{43}$' THEN RETURN NEW; END IF;
   DELETE FROM juntapp_private.directory_account_provisions p
     WHERE p.email=lower(trim(NEW.email)) AND p.expires_at>now()
@@ -173,7 +177,7 @@ END
 $$;
 REVOKE EXECUTE ON FUNCTION juntapp_private.consume_directory_account_provision() FROM PUBLIC, anon, authenticated;
 CREATE TRIGGER consume_directory_account_provision
-BEFORE INSERT ON auth.users FOR EACH ROW
+BEFORE INSERT OR UPDATE OF raw_user_meta_data ON auth.users FOR EACH ROW
 EXECUTE FUNCTION juntapp_private.consume_directory_account_provision();
 
 CREATE OR REPLACE TRIGGER on_auth_user_created

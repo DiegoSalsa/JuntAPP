@@ -44,7 +44,7 @@ export async function saveMandate(junta: string, _state: Result, form: FormData)
   const expiry=value(form,'expiry');
   if (role==='presidente' && value(form,'confirm')!=='on') return {error:'Confirma el traspaso antes de asignar Presidencia.'};
   const { error } = await (await createClient()).rpc('change_junta_mandate',{
-    p_junta:junta,p_account:account,p_position:role,p_expires_at:role && expiry ? expiry+'T23:59:59-03:00' : null,
+    p_junta:junta,p_account:account,p_position:role,p_expires_at:role && expiry ? expiry+' 23:59:59 America/Santiago' : null,
   });
   if (error) return {error:safeDirectoryError(error)};
   revalidatePath('/gestion/'+junta);

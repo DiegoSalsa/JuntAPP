@@ -45,6 +45,8 @@ const mock = createServer(async (req,res) => {
     if(req.method === 'POST') { for await (const chunk of req) void chunk; res.end(JSON.stringify({ Key:'website-media/test.webp' })); return; }
     res.setHeader('Content-Type','image/png'); res.end(fs.readFileSync('public/icons/favicon-32x32.png')); return;
   }
+  if(url.pathname === '/rest/v1/rpc/junta_can') { res.end(JSON.stringify(role === 'dirigente')); return; }
+  if(url.pathname === '/rest/v1/rpc/portal_public_entries') { res.end('[]'); return; }
   if(url.pathname === '/rest/v1/rpc/get_public_website') {
     let body=''; for await(const chunk of req) body += chunk;
     const slug=JSON.parse(body).p_slug;
@@ -58,7 +60,7 @@ const mock = createServer(async (req,res) => {
     if(table === 'website_pages' && ['POST','PATCH'].includes(req.method)) {
       let body=''; for await(const chunk of req) body += chunk;
       if(failNextWrite) { failNextWrite=false; res.writeHead(503).end(JSON.stringify({ message:'Mock write unavailable' })); return; }
-      const update=JSON.parse(body); writes.push({method:req.method,update}); website={...website,...update}; res.writeHead(201).end(''); return;
+      const update=JSON.parse(body); writes.push({method:req.method,update}); website={...website,...update}; res.writeHead(201).end(req.headers.prefer?.includes('return=representation') ? JSON.stringify({published:website.published}) : ''); return;
     }
     const rows=table === 'profiles' ? [profile] : table === 'website_pages' ? [website] : [];
     if(req.method === 'HEAD') { res.setHeader('Content-Range',`0-0/${rows.length}`); res.end(); return; }

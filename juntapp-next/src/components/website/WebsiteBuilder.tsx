@@ -127,14 +127,26 @@ export default function WebsiteBuilder({ juntaId, juntaName, slug, plan, initial
     const nextPublished = mode === 'unpublish' ? false : mode === 'publish' ? true : published;
     try {
       const supabase = createClient();
-      const payload: NonNullable<PageData> & { junta_id: string; published: boolean; updated_at: string } = mode === 'draft'
-        ? { junta_id: juntaId, published: nextPublished, updated_at: new Date().toISOString(), draft_template: template, draft_content: content, draft_theme: theme, draft_logo_url: logo || null, draft_hero_image_url: hero || null, draft_gallery: gallery }
-        : { junta_id: juntaId, template, content, theme, logo_url: logo || null, hero_image_url: hero || null, gallery, published: nextPublished, updated_at: new Date().toISOString(), draft_template:null, draft_content:null, draft_theme:null, draft_logo_url:null, draft_hero_image_url:null, draft_gallery:null };
-      const { error } = mode === 'unpublish'
-        ? await supabase.from('website_pages').update({ published: nextPublished, updated_at: new Date().toISOString() }).eq('junta_id', juntaId)
-        : await supabase.from('website_pages').upsert(payload, { onConflict: 'junta_id', defaultToNull:false });
-      if (error) throw error;
-      setPublished(nextPublished); setConfirmUnpublish(false);
+      const pages = supabase.from('website_pages');
+      const updated_at = new Date().toISOString();
+      let persistedPublication = nextPublished;
+      if (mode === 'draft') {
+        const draftFields = { updated_at, draft_template:template, draft_content:content, draft_theme:theme,
+          draft_logo_url:logo || null, draft_hero_image_url:hero || null, draft_gallery:gallery };
+        const saved = hasSaved ? pages.update(draftFields).eq('junta_id', juntaId)
+          : pages.insert({ ...draftFields, junta_id:juntaId, published:false });
+        const { data, error } = await saved.select('published').single();
+        if (error) throw error;
+        persistedPublication = data.published;
+      } else {
+        const { error } = mode === 'unpublish'
+          ? await pages.update({ published:false, updated_at }).eq('junta_id', juntaId)
+          : await pages.upsert({ junta_id:juntaId, template, content, theme, logo_url:logo || null, hero_image_url:hero || null,
+            gallery, published:true, updated_at, draft_template:null, draft_content:null, draft_theme:null,
+            draft_logo_url:null, draft_hero_image_url:null, draft_gallery:null }, { onConflict:'junta_id', defaultToNull:false });
+        if (error) throw error;
+      }
+      setPublished(persistedPublication); setConfirmUnpublish(false);
       if (mode !== 'unpublish') { setSavedDraft(draft); setHasSaved(true); }
       setMessage({ text: mode === 'unpublish' ? 'Página despublicada. Su contenido está conservado.' : mode === 'draft' ? 'Borrador guardado. La publicación conserva su contenido hasta que publiques los cambios.' : 'Cambios guardados. Tu página está publicada.' });
       // Announcements are separate from saving: only this explicit action sends one.
@@ -151,7 +163,7 @@ export default function WebsiteBuilder({ juntaId, juntaName, slug, plan, initial
 
   return <div className="builder-shell">
     <header className="builder-top"><div><div className="builder-eyebrow">TU COMUNIDAD EN INTERNET <span>{plan === 'web' ? 'Plan Web' : 'JuntAPP + Web'}</span></div><h1>Mi página web</h1><p>{juntaName}</p></div><div className="builder-top-right"><span className={`builder-publication-state ${published ? 'is-live' : ''}`}><i />{published ? 'Publicada' : 'Borrador'}</span>{published && <a href={url} target="_blank" rel="noopener noreferrer">Visitar sitio <FiArrowUpRight aria-hidden="true" /></a>}</div></header>
-    <div className="builder-savebar"><div className="builder-save-state"><span className={dirty ? 'unsaved' : ''}><i />{saving ? 'Guardando…' : uploading ? 'Subiendo imagen…' : dirty ? 'Cambios sin guardar' : hasSaved ? 'Todos los cambios guardados' : 'Tu página está lista para personalizar'}</span><small>{published ? 'Guarda un borrador y publica cuando esté listo.' : 'Tu página será visible cuando la publiques.'}</small></div><div className="builder-actions">{dirty && <button type="button" className="builder-reset" disabled={busy} onClick={() => { setDraft(savedDraft); setMessage(null); }}>Deshacer cambios</button>}<button type="button" disabled={busy || (!dirty && hasSaved)} onClick={() => void save('draft')}><FiSave aria-hidden="true" />Guardar borrador</button>{canPublish && <button type="button" className="publish" disabled={busy} onClick={() => void save('publish')}>{published ? 'Publicar y avisar' : 'Publicar página'}<FiArrowUpRight aria-hidden="true" /></button>}</div></div>
+    <div className="builder-savebar"><div className="builder-save-state"><span className={dirty ? 'unsaved' : ''}><i />{saving ? 'Guardando…' : uploading ? 'Subiendo imagen…' : dirty ? 'Cambios sin guardar' : hasSaved ? 'Todos los cambios guardados' : 'Tu página está lista para personalizar'}</span><small>{published ? 'Guarda un borrador y publica cuando esté listo.' : 'Tu página será visible cuando la publiques.'}</small></div><div className="builder-actions">{dirty && <button type="button" className="builder-reset" disabled={busy} onClick={() => { setDraft(savedDraft); setMessage(null); }}>Deshacer cambios</button>}<button type="button" disabled={busy || (!dirty && hasSaved)} onClick={() => void save('draft')}><FiSave aria-hidden="true" />Guardar borrador</button>{canPublish && <button type="button" className="publish" disabled={busy} onClick={() => void save('publish')}>{published && !skipNotification ? 'Publicar y avisar' : 'Publicar página'}<FiArrowUpRight aria-hidden="true" /></button>}</div></div>
     {message && <div className={`builder-message ${message.error ? 'is-error' : ''}`} role={message.error ? 'alert' : 'status'}><span>{message.text}</span><button type="button" aria-label="Cerrar mensaje" onClick={() => setMessage(null)}><FiX /></button></div>}
     <div className="builder-workspace">
       <aside className="builder-panel" aria-label="Editor del sitio"><div className="builder-tabs" role="tablist" aria-label="Secciones del editor">{tabs.map(({ id, label, Icon }) => <button type="button" role="tab" id={`builder-tab-${id}`} aria-selected={tab === id} aria-controls="builder-tab-panel" className={tab === id ? 'active' : ''} onClick={() => setTab(id)} key={id}><Icon aria-hidden="true" /><span>{label}</span></button>)}</div>
