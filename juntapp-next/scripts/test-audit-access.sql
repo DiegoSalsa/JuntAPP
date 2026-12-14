@@ -24,11 +24,13 @@ DECLARE
     'assert_mercadopago_connection_actor(uuid,uuid)',
     'connect_mercadopago_junta_account(uuid,uuid,bigint,text,text,text,timestamptz,text)',
     'disconnect_mercadopago_junta_account(uuid,uuid)',
-    'claim_mercadopago_refresh(uuid,uuid,text)',
+    'prepare_directory_account(text,text)', 'claim_mercadopago_refresh(uuid,uuid,text)',
     'complete_mercadopago_refresh(uuid,uuid,bigint,text,text,text,timestamptz,text)'
   ];
   public_functions oid[] := ARRAY[
-    'public.get_public_website(text)'::regprocedure, 'public.list_public_websites()'::regprocedure
+    'public.get_public_website(text)'::regprocedure, 'public.list_public_websites()'::regprocedure,
+    'public.portal_public_entries(text)'::regprocedure, 'public.portal_public_document(uuid)'::regprocedure,
+    'public.portal_public_media(uuid,text)'::regprocedure
   ];
   member_functions oid[] := public_functions || ARRAY[
     'public.board_contacts(uuid)'::regprocedure, 'public.cast_anonymous_vote(uuid,text)'::regprocedure,
@@ -40,7 +42,18 @@ DECLARE
     'public.poll_overview()'::regprocedure, 'public.poll_results(uuid)'::regprocedure,
     'public.treasury_expense_breakdown(uuid,date,date,text,text)'::regprocedure,
     'public.treasury_monthly_summary(uuid,date,date,text,text)'::regprocedure,
-    'public.treasury_summary(uuid,date,date,text,text)'::regprocedure
+    'public.treasury_summary(uuid,date,date,text,text)'::regprocedure,
+    'public.junta_can(uuid,text)'::regprocedure, 'public.my_junta_mandates()'::regprocedure,
+    'public.junta_mandate_candidates(uuid)'::regprocedure,
+    'public.change_junta_mandate(uuid,uuid,text,timestamptz)'::regprocedure,
+    'public.directory_page(uuid,text,text,text,integer,integer,uuid)'::regprocedure,
+    'public.directory_save_household(uuid,uuid,text,text)'::regprocedure,
+    'public.directory_save_member(uuid,uuid,jsonb,text)'::regprocedure,
+    'public.directory_end_membership(uuid,uuid,text)'::regprocedure,
+    'public.directory_import(uuid,jsonb,boolean)'::regprocedure,
+    'public.directory_claim_account(text)'::regprocedure,
+    'public.portal_entitled(uuid)'::regprocedure,
+    'public.manage_pay_pass(uuid,uuid,text,text,text,boolean,uuid)'::regprocedure
   ]::oid[];
   routine oid;
 BEGIN
@@ -108,6 +121,8 @@ RESET ROLE;
 -- Reuse the two junta fixtures created by the payment/roster integration script.
 SELECT set_config('request.jwt.claim.role', 'service_role', true);
 UPDATE public.juntas SET subscription_plan = 'juntapp_web' WHERE slug = 'due-test-junta-b';
+-- Publication on the new portal belongs to Presidencia. The fixture started as a treasurer.
+UPDATE public.profiles SET board_position = 'presidente' WHERE id = '88888888-8888-4888-8888-888888888888';
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.role', 'authenticated', true);

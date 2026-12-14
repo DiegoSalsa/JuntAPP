@@ -1,0 +1,2 @@
+juntapp-next/scripts/run-juntapp-v2-local.sh text eol=lf
+juntapp-next/scripts/test-phase0-upgrade.sh text eol=lf

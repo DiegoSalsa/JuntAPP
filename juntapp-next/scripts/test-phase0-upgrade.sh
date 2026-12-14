@@ -95,6 +95,7 @@ for migration in "${pending[@]}"; do
   run_sql "$upgrade" -1 -f "$migration"
 done
 [[ $(snapshot "$upgrade") == "$expected" ]]
+run_sql "$upgrade" -f scripts/test-v2-upgrade.sql
 run_sql "$upgrade" -f scripts/test-audit-access.sql
 run_sql "$upgrade" <<'SQL'
 BEGIN;
