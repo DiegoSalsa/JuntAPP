@@ -1,0 +1,44 @@
+.pilot-fieldset{border:0;margin:0;padding:0;min-width:0}
+.pilot-fieldset>button{justify-self:start}
+.pilot-issue{display:block;max-width:47ch;min-width:13ch}
+.pilot-edit{padding:14px;margin:14px 0;border:1px solid var(--line);border-radius:6px;background:#f6f8f3}
+.pilot-edit h3{margin:0}
+.pilot-pager{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:14px 0}
+.pilot-import-summary{margin:14px 0;padding:12px 15px;border-left:3px solid var(--green);background:#f1f6ef}
+.pilot-import-summary p{margin:0 0 4px}
+.pilot-grid-filters{margin-bottom:14px}
+.pilot-grid-filters label{max-width:230px}
+.pilot-grid-filters input[name=months]{max-width:75px}
+.pilot-grid-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.pilot-finance{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px 24px;margin:16px 0}
+.pilot-finance dt{font-size:.83rem;color:var(--muted);font-weight:650}
+.pilot-finance dd{margin:3px 0 0;font-size:1.08rem;font-weight:720}
+.pilot-grid table{min-width:max-content}
+.pilot-grid thead th{text-align:center}
+.pilot-grid th:first-child{position:sticky;left:0;z-index:1;min-width:180px;max-width:245px;text-align:left;background:#f4f6f1;box-shadow:1px 0 var(--line)}
+.pilot-grid tbody th small,.pilot-cell small,.pilot-cell a{display:block;margin-top:4px;font-size:.77rem}
+.pilot-grid .pilot-cell{min-width:125px}
+.pilot-cell>span,.pilot-cell label{font-weight:680;white-space:nowrap}
+.pilot-paid{background:#eef6ed;color:#1a5736}.pilot-overdue{background:#fbf0e8;color:#843c24}
+.pilot-future,.pilot-unrecorded{background:#f2f3f2;color:#4e6157}
+.pilot-processing{background:#f5f1d9;color:#67571b}
+.pilot-qr-sheet{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.pilot-qr-sheet article{padding:13px;text-align:center;border:1px solid var(--line);display:grid;place-items:center;gap:5px;break-inside:avoid;overflow-wrap:anywhere}
+.pilot-qr-sheet img{display:block}
+.pilot-receipt h1{font-size:clamp(1.6rem,4vw,2.25rem)}
+@media(max-width:550px){
+  .pilot-grid-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+  .pilot-grid-filters label{max-width:none}
+  .pilot-grid th:first-child{min-width:123px;max-width:144px;white-space:normal}
+  .pilot-grid .pilot-cell{min-width:108px}
+  .pilot-pager .g-button{padding-inline:7px}
+}
+@media print{
+  .pilot-no-print{display:none!important}
+  body:has(.pilot-qr-print) .g-shell{display:block}
+  body:has(.pilot-qr-print) .g-sidebar,body:has(.pilot-qr-print) .g-main > :not(.pilot-grid-root),
+  .pilot-grid-root:has(.pilot-qr-print) > :not(.pilot-qr-print){display:none!important}
+  body:has(.pilot-qr-print) .g-main,.pilot-receipt{max-width:none;margin:0;padding:0}
+  .pilot-qr-print,.pilot-receipt .g-surface{border:0;overflow:visible}
+  .pilot-qr-sheet{grid-template-columns:repeat(3,minmax(0,1fr))}
+}

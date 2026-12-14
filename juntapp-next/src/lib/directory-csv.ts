@@ -6,7 +6,7 @@ function normalize(input:string) {
   return input.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
 }
 
-export function readCsv(text: string): string[][] {
+export function readCsv(text: string, maxRows = 500): string[][] {
   const firstLine=(text.split(/\r?\n/,1)[0] ?? '').replace(/"[^"]*"/g,'');
   const separator=(firstLine.match(/;/g)?.length??0)>(firstLine.match(/,/g)?.length??0) ? ';' : ',';
   const rows:string[][]=[];
@@ -24,7 +24,7 @@ export function readCsv(text: string): string[][] {
     else if(!quoted && (character==='\n'||character==='\r')){
       if(character==='\r'&&source[i+1]==='\n')i++;
       row.push(field);rows.push(row);row=[];field='';
-      if(rows.length>502) throw new Error('La importación admite hasta 500 filas.');
+      if(rows.length>maxRows+2) throw new Error('La importación admite hasta '+maxRows+' filas.');
     }else field+=character;
   }
   if(quoted) throw new Error('El archivo CSV tiene un campo sin cerrar.');

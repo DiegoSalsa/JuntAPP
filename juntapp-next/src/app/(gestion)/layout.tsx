@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import './gestion.css';
+import './pilot.css';
 
 export const metadata: Metadata = { title:'Gestión vecinal · JuntAPP', robots:{index:false,follow:false} };
 
