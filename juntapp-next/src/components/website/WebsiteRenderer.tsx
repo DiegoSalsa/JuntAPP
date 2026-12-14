@@ -8,7 +8,9 @@ import GalleryCarousel from './GalleryCarousel';
 import MobileSiteMenu from './MobileSiteMenu';
 import NeighborhoodArt from './NeighborhoodArt';
 
-export type WebsiteRendererProps = { name: string; template: WebsiteTemplate; content: WebsiteContent; theme: WebsiteTheme; logo?: string | null; hero?: string | null; gallery?: string[] };
+export type PortalEntry = { id:string;kind:'activity'|'benefit'|'board'|'transparency';title:string;body:string;event_on:string|null;has_file:boolean };
+const portalSections = [['activity','Actividades','actividades'],['benefit','Beneficios','beneficios'],['transparency','Transparencia','transparencia'],['board','Directiva','directiva']] as const;
+export type WebsiteRendererProps = { name: string; template: WebsiteTemplate; content: WebsiteContent; theme: WebsiteTheme; logo?: string | null; hero?: string | null; gallery?: string[]; portal?: {entries:PortalEntry[];paymentUrl:string|null} };
 
 function newsDate(value: string, short = false) {
   const date = new Date(`${value}T12:00:00`);
@@ -31,7 +33,7 @@ export default function WebsiteRenderer(props: WebsiteRendererProps) {
   const news = template === 'agenda' ? [...content.newsItems].sort((a, b) => b.date.localeCompare(a.date)) : content.newsItems;
   const latest = news[0];
   const isInformation = ['noticias', 'agenda', 'portal'].includes(template);
-  const navigation = [['#nosotros', 'Nosotros'], ...(content.services.length ? [['#servicios', 'Iniciativas']] : []), ...(gallery.length ? [['#galeria', 'Galería']] : []), ['#noticias', 'Noticias'], ['#contacto', 'Contacto']] as [string, string][];
+  const navigation = [['#nosotros', 'Nosotros'], ...(content.services.length ? [['#servicios', 'Iniciativas']] : []), ...(gallery.length ? [['#galeria', 'Galería']] : []), ['#noticias', 'Noticias'], ...(props.portal ? portalSections.map(([,label,anchor])=>['#'+anchor,label]) : []), ['#contacto', 'Contacto']] as [string, string][];
   const whatsappDigits = content.whatsapp.replace(/\D/g, '');
   const whatsapp = whatsappDigits ? `https://wa.me/${whatsappDigits.startsWith('56') ? whatsappDigits : whatsappDigits.length === 9 ? `56${whatsappDigits}` : whatsappDigits}` : '';
   const socials = [
@@ -77,7 +79,13 @@ export default function WebsiteRenderer(props: WebsiteRendererProps) {
       {isInformation && <aside className="site-hero-bulletin"><span className="site-kicker">{latest ? 'ÚLTIMA PUBLICACIÓN' : 'TU JUNTA, MÁS CERCA'}</span>{latest ? <><time dateTime={latest.date}>{newsDate(latest.date)}</time><h2>{latest.title}</h2><p>{latest.summary}</p><a className="site-text-link" href="#noticias">Ver noticias <FiArrowUpRight aria-hidden="true" /></a></> : <><FiUsers className="site-bulletin-icon" aria-hidden="true" /><h2>Información para encontrarnos.</h2><p>Conoce nuestras iniciativas y los canales para participar.</p><a className="site-text-link" href="#contacto">Contacta a tu junta <FiArrowUpRight aria-hidden="true" /></a></>}</aside>}
     </section>
     <div className="site-quick-strip" aria-label="Accesos destacados">{[{ href: '#noticias', title: 'La vida del barrio', text: 'Noticias y novedades', Icon: FiCalendar }, ...(content.services.length ? [{ href: '#servicios', title: 'Juntos hacemos más', text: 'Iniciativas de la comunidad', Icon: FiUsers }] : []), { href: '#contacto', title: 'Tu voz cuenta', text: 'Conversemos y participemos', Icon: FiHeart }].map(({ href, title, text, Icon }) => <a href={href} key={href}><Icon aria-hidden="true" /><span><strong>{title}</strong><small>{text}</small></span><FiArrowUpRight aria-hidden="true" /></a>)}</div>
-    <main className="site-main" id="contenido">{order.map((key) => sections[key])}</main>
+    {props.portal && <section id="pago-cuotas" className="site-portal-payment"><div><h2>Cuotas vecinales</h2><p>{props.portal.paymentUrl?'Consulta de demostración para accesos individuales.':'El acceso en línea se habilitará tras la validación con la junta.'}</p></div>{props.portal.paymentUrl&&<a href={props.portal.paymentUrl}>Consultar cuotas</a>}</section>}
+    <main className="site-main" id="contenido">{order.map((key) => sections[key])}
+      {props.portal && <div className="site-portal-blocks">{portalSections.map(([kind,label,anchor])=>{
+        const entries=props.portal?.entries.filter(item=>item.kind===kind)??[];
+        return <section id={anchor} key={kind}><h2>{label}</h2>{entries.length?entries.map(item=><article key={item.id}><h3>{item.title}</h3>{item.event_on&&<time dateTime={item.event_on}>{newsDate(item.event_on)}</time>}{item.body&&<p>{item.body}</p>}{item.has_file&&<a href={'/api/portal/documento/'+item.id}>Descargar documento público (PDF)</a>}</article>):<p>No hay contenido publicado en esta sección.</p>}</section>;
+      })}</div>}
+    </main>
     <footer className="site-footer"><a className="site-footer-brand" href="#inicio"><span className="site-small-monogram">{monogram}</span><strong>{name}</strong></a><span>Hecho para nuestra comunidad.</span><small><a href="/" target="_blank" rel="noopener noreferrer">Creado con JuntAPP</a> · <a href="https://www.purocode.com/" target="_blank" rel="noopener noreferrer">PuroCode</a></small></footer>
   </div>;
 }

@@ -75,6 +75,8 @@ export function readableColor(background: string) {
 
 export function websiteImageUrl(value?: string | null) {
   if (!value) return '';
+  const stored = value.match(/\/storage\/v1\/object\/public\/website-media\/([0-9a-f-]{36})\/([a-zA-Z0-9_.-]+)$/i);
+  if (stored) return '/api/portal/media/'+stored[1]+'/'+stored[2];
   if (value.startsWith('/') && !value.startsWith('//')) return value;
   try { const url = new URL(value); return ['https:', 'http:'].includes(url.protocol) ? url.href : ''; } catch { return ''; }
 }

@@ -28,7 +28,7 @@ export async function listIndexableCommunitySites() {
       if (!decision.indexable) return [];
       const updated = site.updated_at ? new Date(site.updated_at) : undefined;
       return [{
-        path: `/sitio/${encodeURIComponent(slug)}`,
+        path: `/junta/${encodeURIComponent(slug)}`,
         lastModified: updated && !Number.isNaN(updated.getTime()) ? updated : undefined,
       }];
     });
