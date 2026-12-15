@@ -60,6 +60,9 @@ try {
   assert.match(consolidationOutput, /guest dues reservations, privacy, retries and accounting passed/);
   assert.match(consolidationOutput, /effective mandates and live revocation passed/);
   console.log('Guest dues and effective mandate integration checks passed.');
+  const operational = run(['-v','ON_ERROR_STOP=1','-f',path.join(root,'scripts','test-operational-pilot.sql')],undefined,databaseUrl);
+  assert.match(operational,/Operational directory, sandbox provider and office checks passed/);
+  console.log('Operational directory, sandbox provider and office checks passed.');
   console.log('DUE_TEST_DB_RESULT=PASSED isolated_database=true');
 } finally {
   run(['-v', 'ON_ERROR_STOP=1', '-c', `DROP DATABASE IF EXISTS "${dbName}"`]);

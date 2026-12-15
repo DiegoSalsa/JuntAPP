@@ -13,6 +13,7 @@ if (process.env.JUNTAPP_LOCAL_ONLY === '1' && (!databaseUrl || !['127.0.0.1','lo
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
+  experimental: { serverActions: { bodySizeLimit: "5mb" } },
   turbopack: {
     root: process.cwd(),
   },

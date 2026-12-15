@@ -6,6 +6,7 @@ import { assessCommunityIndexability } from '@/lib/seo/community-indexability';
 import { publicMetadata } from '@/lib/seo/metadata';
 import { COMMUNITY_SITE_INDEXING_ENABLED } from '@/lib/seo/site';
 import { createClient } from '@/lib/supabase/server';
+import { guestSandboxFor } from '@/lib/guest-mp';
 import { qrDemoEnabled } from '@/lib/junta-v2';
 import { normalizeWebsiteContent, normalizeWebsiteTheme, type WebsiteContent, type WebsiteTemplate, type WebsiteTheme } from '@/lib/website';
 import './portal.css';
@@ -36,10 +37,19 @@ export default async function PortalPage({params}:{params:Promise<{slug:string}>
   const {slug}=await params;
   const page=await loadPublicWebsite(slug);
   if(!page)notFound();
-  const {data,error}=await(await createClient()).rpc('portal_public_entries',{p_slug:slug});
-  if(error)throw new Error('No pudimos cargar las publicaciones de la junta.');
+  const client=await createClient();
+  const [content,documents,sandbox]=await Promise.all([
+    client.rpc('portal_public_entries',{p_slug:slug}),
+    client.rpc('office_public_documents',{p_slug:slug}),
+    guestSandboxFor(slug),
+  ]);
+  if(content.error)throw new Error('No pudimos cargar las publicaciones de la junta.');
+  const entries=[...(content.data??[]) as PortalEntry[],...(documents.data??[]).map((doc:{id:string;title:string;category:string}):PortalEntry=>({
+    id:doc.id,title:doc.title,kind:'transparency',body:doc.category,event_on:null,has_file:true,
+    file_url:'/api/gestion/archivo/'+doc.id+'?portal='+encodeURIComponent(slug),
+  }))];
   return <WebsiteRenderer name={page.name} template={page.template}
     content={normalizeWebsiteContent(page.content)} theme={normalizeWebsiteTheme(page.theme)}
     logo={page.logo_url} hero={page.hero_image_url} gallery={page.gallery??[]}
-    portal={{entries:(data??[]) as PortalEntry[],paymentUrl:qrDemoEnabled()?'/junta/'+slug+'/pagar':null}} />;
+    portal={{entries,paymentUrl:qrDemoEnabled()||sandbox?'/junta/'+slug+'/pagar':null}} />;
 }

@@ -10,7 +10,7 @@ import GalleryCarousel from './GalleryCarousel';
 import MobileSiteMenu from './MobileSiteMenu';
 import NeighborhoodArt from './NeighborhoodArt';
 
-export type PortalEntry = { id:string;kind:'activity'|'benefit'|'board'|'transparency';title:string;body:string;event_on:string|null;has_file:boolean };
+export type PortalEntry = { id:string;kind:'activity'|'benefit'|'board'|'transparency';title:string;body:string;event_on:string|null;has_file:boolean;file_url?:string };
 const portalSections = [['activity','Actividades','actividades'],['benefit','Beneficios','beneficios'],['transparency','Transparencia','transparencia'],['board','Directiva','directiva']] as const;
 export type WebsiteRendererProps = { name: string; template: WebsiteTemplate; content: WebsiteContent; theme: WebsiteTheme; logo?: string | null; hero?: string | null; gallery?: string[]; portal?: {entries:PortalEntry[];paymentUrl:string|null} };
 
@@ -86,7 +86,7 @@ export default function WebsiteRenderer(props: WebsiteRendererProps) {
     <main className="site-main" id="contenido">{order.map((key) => sections[key])}
       {props.portal && <div className="site-portal-blocks">{portalSections.map(([kind,label,anchor])=>{
         const entries=props.portal?.entries.filter(item=>item.kind===kind)??[];
-        return <section id={anchor} key={kind}><h2>{label}</h2>{entries.length?entries.map(item=><article key={item.id}><h3>{item.title}</h3>{item.event_on&&<time dateTime={item.event_on}>{newsDate(item.event_on)}</time>}{item.body&&<p>{item.body}</p>}{item.has_file&&<a href={'/api/portal/documento/'+item.id}>Descargar documento público (PDF)</a>}</article>):<p>No hay contenido publicado en esta sección.</p>}</section>;
+        return <section id={anchor} key={kind}><h2>{label}</h2>{entries.length?entries.map(item=><article key={item.id}><h3>{item.title}</h3>{item.event_on&&<time dateTime={item.event_on}>{newsDate(item.event_on)}</time>}{item.body&&<p>{item.body}</p>}{item.has_file&&<a href={item.file_url??'/api/portal/documento/'+item.id}>Descargar documento público</a>}</article>):<p>No hay contenido publicado en esta sección.</p>}</section>;
       })}</div>}
     </main>
     <footer className="site-footer"><a className="site-footer-brand" href="#inicio"><span className="site-small-monogram">{monogram}</span><strong>{name}</strong></a><span>Hecho para nuestra comunidad.</span><small><a href="/" className="site-footer-juntapp" target="_blank" rel="noopener noreferrer"><span>Creado con</span><BrandLogo dark /></a></small></footer>

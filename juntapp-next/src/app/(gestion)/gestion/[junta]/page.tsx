@@ -11,6 +11,10 @@ import HomeField from '@/components/gestion/HomeField';
 import ManualPayment from '@/components/gestion/ManualPayment';
 import ImportMembers from '@/components/gestion/ImportMembers';
 import PilotImport, { type Batch } from '@/components/gestion/PilotImport';
+import { adjustDueRate } from './office-actions';
+import OfficeDocuments from '@/components/gestion/OfficeDocuments';
+import OfficeReports from '@/components/gestion/OfficeReports';
+import AnnouncementComposer from '@/components/gestion/AnnouncementComposer';
 import Ledger from '@/components/gestion/Ledger';
 import { ledgerFilters } from '@/lib/junta-ledger';
 import PilotTreasury from '@/components/gestion/PilotTreasury';
@@ -29,6 +33,8 @@ const menu=[
   {key:'cuotas',label:'Tesorería',cap:'finance.read',icon:'money'},
   {key:'importar',label:'Importaciones',cap:'roster.write',icon:'file'},
   {key:'directiva',label:'Cargos y permisos',cap:'mandates.manage',icon:'key'},
+  {key:'documentos',label:'Secretaría',cap:'documents.manage',icon:'file'},
+  {key:'comunicaciones',label:'Comunicaciones',cap:'community.publish',icon:'globe'},
   {key:'portal',label:'Portal público',cap:'portal.edit',icon:'globe'},
 ];
 const kinds={activity:'Actividad',benefit:'Beneficio',board:'Directiva',transparency:'Transparencia'};
@@ -38,7 +44,7 @@ type Member={id:string;name:string;rut:string|null;registration_number:string|nu
 type Home={id:string;address:string;address_line?:string;unit:string|null;resident_count?:number;history?:HistoryRow[];dues?:{period:string;amount:number;status:string;payment_source?:string}[]};
 type Entry={id:string;kind:keyof typeof kinds;title:string;body:string;event_on:string|null;document_path:string|null;published:boolean};
 type PageData<T>={rows:T[];total:number;detail:T|null};
-type Query=TreasuryQuery & {s?:string;id?:string;action?:string;modo?:string;vista?:string;desde?:string;hasta?:string;tipo?:string;buscar?:string};
+type Query=TreasuryQuery & {s?:string;id?:string;action?:string;modo?:string;vista?:string;desde?:string;hasta?:string;tipo?:string;buscar?:string;mov?:string;categoria?:string;estado?:string};
 const dueStatus:Record<string,string>={paid:'Pagada',pending:'Pendiente',preference_created:'En proceso',rejected:'Rechazada',refunded:'Reembolsada'};
 
 export default async function GestionPage({params,searchParams}:{params:Promise<{junta:string}>;searchParams:Promise<Query>}) {
@@ -62,6 +68,20 @@ export default async function GestionPage({params,searchParams}:{params:Promise<
   const client=await createClient();
 
   async function renderContent() {
+    if(section==='documentos') return <OfficeDocuments junta={junta} selected={selected} create={query.action==='new'}
+      search={q} category={(query.categoria??'').slice(0,70)} archived={query.estado==='archivo'} page={page} canPublish={has('portal.publish')}/>;
+    if(section==='comunicaciones'){
+      const {data,error}=await client.from('announcements').select('id,title,category,content,date').eq('junta_id',junta).order('date',{ascending:false}).order('id').limit(25);
+      if(error)return <p role="alert" className="g-alert">No se pudieron consultar los comunicados.</p>;
+      return <>
+        <div className="g-tools-actions">{has('portal.edit')&&<Link className="g-button g-secondary" href={root+'?s=portal'}>Actividades y beneficios del portal</Link>}</div>
+        <section className="g-surface g-record"><h2>Nuevo comunicado</h2><AnnouncementComposer junta={junta}/></section>
+        <section className="g-surface g-record"><h2>Comunicados recientes</h2>
+          {data?.length?data.map(item=><article key={item.id}><h3>{item.title}</h3><p>{item.content}</p><small>{item.date}</small></article>):
+            <p>Sin comunicados publicados.</p>}
+        </section>
+      </>;
+    }
     if (section==='importar') {
       const {data,error}=await client.rpc('pilot_import_batches',{p_junta:junta});
       if(error) return <p className="g-alert" role="alert">No pudimos cargar las importaciones.</p>;
@@ -70,16 +90,27 @@ export default async function GestionPage({params,searchParams}:{params:Promise<
     }
     if (section==='cuotas') {
       const cash = query.vista === 'caja';
+      const reports = query.vista === 'rendiciones';
+      const movement = /^\d{1,15}$/.test(query.mov??'') ? Number(query.mov) : null;
       const nav = <nav aria-label="Vistas de Tesorería" className="g-tools-actions">
-        <Link className="g-button g-secondary" aria-current={!cash ? 'page' : undefined} href={root+'?s=cuotas'}>Control de cuotas</Link>
+        <Link className="g-button g-secondary" aria-current={!cash&&!reports ? 'page' : undefined} href={root+'?s=cuotas'}>Control de cuotas</Link>
         <Link className="g-button g-secondary" aria-current={cash ? 'page' : undefined} href={root+'?s=cuotas&vista=caja'}>Libro de caja</Link>
+        <Link className="g-button g-secondary" aria-current={reports ? 'page' : undefined} href={root+'?s=cuotas&vista=rendiciones'}>Rendiciones</Link>
       </nav>;
+      if (reports) return <>{nav}<OfficeReports junta={junta} id={selected} canWrite={has('finance.ledger')} canExport={has('finance.export')}/></>;
       if (cash) return <>{nav}<Ledger junta={junta} filters={ledgerFilters(query)}
-        action={has('finance.ledger') ? saveLedgerMovement.bind(null,junta) : undefined} canExport={has('finance.export')} /></>;
+        action={has('finance.ledger') ? saveLedgerMovement.bind(null,junta) : undefined} canExport={has('finance.export')}
+        canReverse={has('finance.reverse')} movement={movement} /></>;
       const filters=treasuryQuery(query);
-      const {data,error}=await client.rpc('pilot_treasury_grid',gridArgs(junta,filters,(filters.page-1)*20,20));
+      const [{data,error},rate]=await Promise.all([
+        client.rpc('pilot_treasury_grid',gridArgs(junta,filters,(filters.page-1)*20,20)),
+        has('finance.settings')?client.from('juntas').select('monthly_due_amount').eq('id',junta).maybeSingle():Promise.resolve({data:null}),
+      ]);
       if(error) return <p className="g-alert" role="alert">No pudimos cargar la cuadrícula. Revisa los filtros.</p>;
-      return <>{nav}<PilotTreasury key={filters.page+':'+filters.from+':'+filters.months+':'+filters.street+':'+filters.status}
+      return <>{nav}{rate.data&&<details className="g-surface g-record g-disclosure"><summary>Tarifa de cuotas</summary>
+        <ActionForm action={adjustDueRate.bind(null,junta)} label="Actualizar tarifa">
+          <label>Monto mensual en pesos<input name="monto" type="number" min="500" max="1000000" defaultValue={rate.data.monthly_due_amount} required/></label>
+        </ActionForm></details>}<PilotTreasury key={filters.page+':'+filters.from+':'+filters.months+':'+filters.street+':'+filters.status}
         junta={junta} grid={data as Grid} filters={filters} manual={has('finance.manual')} canExport={has('finance.export')} qr={has('qr.manage')&&qrDemoEnabled()}/></>;
     }
     if (section==='socios') {
@@ -241,7 +272,7 @@ export default async function GestionPage({params,searchParams}:{params:Promise<
       <div className="g-side-footer"><Link href="/gestion">Cambiar de junta</Link><form action={signOut}><button>Cerrar sesión</button></form></div>
     </aside>
     <main id="gestion-contenido" className="g-main">
-      <header className="g-header"><div><span className="g-context">{mandate.name}</span><h1>{title}</h1><p>{section==='socios'?'Administra inscripciones, bajas y residencias.':section==='domicilios'?'Consulta viviendas, residentes y cuotas por dirección.':section==='directiva'?'Otorga y revoca acceso administrativo.':section==='portal'?'Administra qué contenidos puede ver la comunidad.':section==='cuotas'?'Consulta y registra cuotas por domicilio y período.':section==='importar'?'Revisa la información de origen antes de registrar un lote.':'Personaliza la portada, el contacto y las noticias.'}</p></div></header>
+      <header className="g-header"><div><span className="g-context">{mandate.name}</span><h1>{title}</h1><p>{section==='socios'?'Administra inscripciones, bajas y residencias.':section==='domicilios'?'Consulta viviendas, residentes y cuotas por dirección.':section==='directiva'?'Otorga y revoca acceso administrativo.':section==='documentos'?'Organiza documentos privados y publica versiones aprobadas.':section==='comunicaciones'?'Publica avisos para los vecinos.':section==='portal'?'Administra qué contenidos puede ver la comunidad.':section==='cuotas'?'Consulta y registra cuotas por domicilio y período.':section==='importar'?'Revisa la información de origen antes de registrar un lote.':'Personaliza la portada, el contacto y las noticias.'}</p></div></header>
       {await renderContent()}
     </main>
   </div>;

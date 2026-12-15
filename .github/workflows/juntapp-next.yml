@@ -28,6 +28,7 @@ jobs:
       - run: npm run test:security-hardening
       - run: npm run test:dues
       - run: npm run test:due-rates
+      - run: node scripts/test-guest-sandbox-contract.mjs
       - run: npm run test:ux-ui-v2
       - run: npx playwright-core install --with-deps chromium webkit
       - run: npm run test:dues:ui
@@ -88,6 +89,7 @@ jobs:
           node scripts/test-juntapp-v2.mjs
           node scripts/test-consolidation-ui.mjs
           node scripts/test-public-address-pay.mjs
+          node scripts/test-operational-pilot-ui.mjs
           node scripts/test-lord-cochrane-pilot.mjs
       - uses: actions/upload-artifact@v4
         if: always()

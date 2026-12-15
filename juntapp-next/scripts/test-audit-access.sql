@@ -7,6 +7,14 @@ DECLARE
   server_functions text[] := ARRAY[
     'search_pay_addresses(text,text)',
     'guest_due_checkout(text,text,date[],bigint)',
+    'guest_consume_household_budget(text,text)',
+    'guest_checkout_available(text,bigint)',
+    'guest_reserve_checkout(text,text,text,date[],bigint,text,bigint)',
+    'guest_checkout_status(text,text,uuid,boolean)',
+    'guest_mp_checkout_context(text,text,uuid)',
+    'guest_mp_claim(text,text,uuid,bigint)',
+    'guest_mp_record_payment(uuid,bigint,text,text,bigint,text,boolean,timestamptz,bigint)',
+    'guest_mp_close_expired(text,text,uuid,bigint,text)',
     'guest_due_result(text,text,uuid,text)',
     'open_pay_address(text,text,text)',
     'create_due_payment_batch(uuid,uuid,date[],text,uuid)',
@@ -34,7 +42,9 @@ DECLARE
   public_functions oid[] := ARRAY[
     'public.get_public_website(text)'::regprocedure, 'public.list_public_websites()'::regprocedure,
     'public.portal_public_entries(text)'::regprocedure, 'public.portal_public_document(uuid)'::regprocedure,
-    'public.portal_public_media(uuid,text)'::regprocedure
+    'public.portal_public_media(uuid,text)'::regprocedure,
+    'public.office_public_documents(text)'::regprocedure,
+    'public.office_public_file(text,uuid)'::regprocedure
   ];
   member_functions oid[] := public_functions || ARRAY[
     'public.board_contacts(uuid)'::regprocedure, 'public.cast_anonymous_vote(uuid,text)'::regprocedure,
@@ -59,6 +69,11 @@ DECLARE
     'public.directory_save_member(uuid,uuid,jsonb,text)'::regprocedure,
     'public.directory_end_membership(uuid,uuid,text)'::regprocedure,
     'public.directory_affiliation_history(uuid,uuid)'::regprocedure,
+    'public.office_save_document(uuid,uuid,text,text,text,text)'::regprocedure,
+    'public.office_document_state(uuid,uuid,text,uuid)'::regprocedure,
+    'public.office_attach_cash_file(uuid,bigint,text,text)'::regprocedure,
+    'public.office_reverse_cash_movement(uuid,bigint,text)'::regprocedure,
+    'public.office_save_report_draft(uuid,text,date,date,boolean,text)'::regprocedure,
     'public.directory_readmit_member(uuid,uuid,date,text)'::regprocedure,
     'public.directory_import(uuid,jsonb,boolean)'::regprocedure,
     'public.directory_claim_account(text)'::regprocedure,

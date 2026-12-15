@@ -6,7 +6,7 @@ import type { Result } from '@/app/(gestion)/gestion/[junta]/actions';
 
 export default function ActionForm({ action, label, children, danger=false }: {
   action: (state: Result, form: FormData) => Promise<Result>;
-  label: string; children: ReactNode; danger?: boolean;
+  label: string; children?: ReactNode; danger?: boolean;
 }) {
   const [state,submit,pending]=useActionState(action,{});
   return <form action={submit} className="g-form">
