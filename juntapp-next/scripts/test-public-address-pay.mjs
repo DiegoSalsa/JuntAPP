@@ -75,7 +75,16 @@ async function browse(browser, options, home, screenshot) {
   assert.equal(receipts.data.length, 1);
   assert.equal(receipts.data[0].state, 'applied');
   assert.ok(receipts.data[0].transaction_id);
+  // A new browser context retains persistent cookies but has no tab storage.
+  const persisted = await context.storageState();
   await context.close();
+  const returned = await browser.newContext({ ...options, storageState:persisted });
+  const recovered = await returned.newPage();
+  await recovered.goto(portal+'/pagar');
+  await recovered.getByRole('heading',{name:'Comprobante de prueba'}).waitFor();
+  await recovered.getByRole('button',{name:'Pagar otro domicilio'}).click();
+  await recovered.getByLabel('Calle y número').waitFor();
+  await returned.close();
 }
 
 for (const [engine, options, suffix] of [

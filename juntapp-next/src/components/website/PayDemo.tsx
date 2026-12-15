@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from 'react';
 
-type Calendar = { address: string; mode: 'current' | 'pending'; firstPeriod: string; lastPeriod: string; currentPeriod: string };
+type Calendar = { address: string; mode: 'current' | 'pending'; firstPeriod: string; lastPeriod: string; currentPeriod: string; selection?: string };
 type Result = {
-  operation: string; amount: number; state: string;
+  operation: string; amount: number; state: string; provider?: string;
   receipt?: { reference: string; confirmedAt: string; periods: string[]; amount: number } | null;
 };
 const currency = new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP' });
@@ -30,7 +30,7 @@ function calendarOptions({ firstPeriod, lastPeriod }: Calendar) {
   return result;
 }
 
-export default function PayDemo({ slug }: { slug: string }) {
+export default function PayDemo({ slug, sandbox = false }: { slug: string; sandbox?: boolean }) {
   const [code, setCode] = useState('');
   const [addressQuery, setAddressQuery] = useState('');
   const [search, setSearch] = useState<{ query: string; addresses: string[]; error?: string } | null>(null);
@@ -61,14 +61,24 @@ export default function PayDemo({ slug }: { slug: string }) {
     async function resume() {
       if (location.hash) { consumeFragment(); return; }
       const suffix = '?slug=' + encodeURIComponent(slug);
-      const reference = sessionStorage.getItem(storageKey);
-      const response = await fetch('/api/cuotas-demo' + suffix + (reference ? '&operation=' + encodeURIComponent(reference) : ''), {
+      const fromProvider = new URL(location.href).searchParams.get('operacion');
+      const reference = fromProvider ?? sessionStorage.getItem(storageKey);
+      const mode = reference ? '&operation=' + encodeURIComponent(reference)
+        : sessionStorage.getItem(storageKey + ':dismissed') ? '' : '&recover=1';
+      const response = await fetch('/api/cuotas-demo' + suffix + mode, {
         signal: controller.signal, cache: 'no-store',
       });
       if (!response.ok) return;
-      if (reference) setResult(await response.json() as Result);
-      else {
-        const data = await response.json() as Calendar;
+      const data = await response.json() as Calendar | Result;
+      if ('state' in data) {
+        setResult(data);
+        sessionStorage.setItem(storageKey, data.operation);
+        if (fromProvider) {
+          history.replaceState(null, '', location.pathname);
+          const verified = await paymentRequest<Result>(slug, { operation: 'reconcile', reference: data.operation }, controller.signal).catch(() => null);
+          if (verified && !controller.signal.aborted) setResult(verified);
+        }
+      } else {
         setCalendar(data);
         setPeriods([data.currentPeriod]);
       }
@@ -124,6 +134,7 @@ export default function PayDemo({ slug }: { slug: string }) {
     return run(async () => {
       await paymentRequest(slug, { operation: 'reset' });
       sessionStorage.removeItem(storageKey);
+      sessionStorage.setItem(storageKey + ':dismissed', '1');
       setCalendar(null);
       setPeriods([]);
       setResult(null);
@@ -137,8 +148,9 @@ export default function PayDemo({ slug }: { slug: string }) {
   function reserve() {
     return run(async () => {
       try {
-        const next = await paymentRequest<Result>(slug, { operation: 'reserve', periods, amount });
+        const next = await paymentRequest<Result>(slug, { operation: 'reserve', periods, amount, selection: calendar?.selection });
         sessionStorage.setItem(storageKey, next.operation);
+        sessionStorage.removeItem(storageKey + ':dismissed');
         setResult(next);
       } catch (problem) {
         setAmount(null);
@@ -197,27 +209,39 @@ export default function PayDemo({ slug }: { slug: string }) {
         </details>
       </>}
       {amount === null ? <button type="button" disabled={busy || !periods.length} onClick={() => void run(async () => {
-        const quote = await paymentRequest<{ amount: number }>(slug, { operation: 'quote', periods });
+        const quote = await paymentRequest<{ amount: number }>(slug, { operation: 'quote', periods, selection: calendar.selection });
         setAmount(quote.amount);
       })}>Ver monto</button> : <>
         <div className="pay-total"><span>Total de {periods.length === 1 ? 'la cuota' : 'las cuotas'}</span><strong>{currency.format(amount)}</strong></div>
-        <button type="button" disabled={busy} onClick={() => void reserve()}>Continuar al pago de prueba</button>
+        <button type="button" disabled={busy} onClick={() => void reserve()}>{sandbox?'Preparar pago con Mercado Pago':'Continuar al pago de prueba'}</button>
       </>}
     </section>}
     {result && <section>
       <h2>Pago de prueba</h2>
       <div className="pay-total"><span>Monto</span><strong>{currency.format(result.amount)}</strong></div>
-      {result.state === 'pending' && <button type="button" disabled={busy} onClick={() => void run(async () => {
+      {(result.provider==='mp_sandbox' || sandbox) && ['pending','preference_created'].includes(result.state) &&
+        <button type="button" disabled={busy} onClick={() => void run(async () => {
+          const next = await paymentRequest<{ checkout: string }>(slug, { operation: 'checkout', reference: result.operation });
+          location.assign(next.checkout);
+        })}>Abrir Mercado Pago</button>}
+      {(result.provider==='mp_sandbox' || sandbox) && ['preference_created','processing','pending','expired','review'].includes(result.state) &&
+        <button type="button" className="pay-text-button" disabled={busy} onClick={() => void run(async () => {
+          setResult(await paymentRequest<Result>(slug, { operation: 'reconcile', reference: result.operation }));
+        })}>Consultar estado</button>}
+      {(!sandbox && result.provider!=='mp_sandbox') && result.state === 'pending' && <button type="button" disabled={busy} onClick={() => void run(async () => {
         setResult(await paymentRequest<Result>(slug, { operation: 'confirm', reference: result.operation }));
       })}>Confirmar con el proveedor simulado</button>}
       {result.receipt && <div role="status" className="pay-success">
         <h3>Comprobante de prueba</h3>
-        <p>Pago simulado acreditado por {currency.format(result.receipt.amount)}.</p>
+        <p>{sandbox?'Pago de prueba confirmado por Mercado Pago':'Pago simulado acreditado'} por {currency.format(result.receipt.amount)}.</p>
         <p>{result.receipt.periods.map(monthLabel).join(', ')}</p>
         <p>Referencia {result.receipt.reference}</p>
         <button type="button" className="pay-text-button" onClick={() => window.print()}>Imprimir comprobante</button>
       </div>}
-      {!result.receipt && result.state !== 'pending' && <p role="status">La operación no está disponible para pagar.</p>}
+      {!result.receipt && !['pending','preference_created'].includes(result.state) && <p role="status">
+        {result.state==='processing'?'Mercado Pago aún está procesando el pago.':result.state==='refunded'?'Pago devuelto.':
+          result.state==='review'?'La operación está en revisión.':'La operación no está disponible para pagar.'}
+      </p>}
       <button type="button" className="pay-text-button" disabled={busy} onClick={() => void reset()}>Pagar otro domicilio</button>
     </section>}
     {error && <p role="alert" className="pay-error">{error}</p>}
