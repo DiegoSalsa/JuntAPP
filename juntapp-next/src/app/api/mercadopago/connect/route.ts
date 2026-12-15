@@ -16,7 +16,7 @@ export async function GET(request: Request) {
 
   const requested = new URL(request.url).searchParams.get('junta');
   if (requested && !z.uuid().safeParse(requested).success) return NextResponse.json({ error: 'Junta inválida.' }, { status: 400 });
-  const junta = await resolveJuntaAccess(supabase, user.id, 'finance.connect', requested ?? undefined);
+  const junta = await resolveJuntaAccess(supabase, 'finance.connect', requested ?? undefined);
   if (!junta) {
     return NextResponse.json({ error: 'Solo la presidencia puede conectar la cuenta de Mercado Pago.' }, { status: 403 });
   }

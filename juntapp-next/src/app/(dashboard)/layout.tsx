@@ -19,14 +19,16 @@ export default async function DashboardLayout({ children }: { children: React.Re
   }
   if (!user) redirect('/login');
 
-  const { data: profile, error: profileError } = await supabase.from('profiles').select('*, juntas(*)').eq('id', user.id).single();
+  const [{ data: profile, error: profileError }, { data: mandates, error: mandateError }] = await Promise.all([
+    supabase.from('profiles').select('*, juntas(*)').eq('id', user.id).maybeSingle(),
+    supabase.rpc('my_junta_mandates'),
+  ]);
   if (profileError) {
     console.error('[dashboard] Profile unavailable', { route: 'dashboard', code: profileError.code });
     throw new Error('No fue posible cargar el perfil.');
   }
-  if (!profile) redirect('/login');
-  const { data: mandates, error: mandateError } = await supabase.rpc('my_junta_mandates');
   if (mandateError) throw new Error('No fue posible verificar tu cargo.');
+  if (!profile) redirect(Array.isArray(mandates)&&mandates.length?'/gestion':'/login');
   const mandate = (mandates ?? []).find((row: { junta_id: string }) => row.junta_id === profile.junta_id);
   const effectiveProfile = { ...profile, role: mandate ? 'dirigente' : 'vecino', board_position: mandate?.position ?? null };
   const rawJunta = Array.isArray(profile.juntas) ? profile.juntas[0] : profile.juntas;

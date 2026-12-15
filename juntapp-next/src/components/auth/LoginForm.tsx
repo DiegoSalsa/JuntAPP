@@ -49,10 +49,9 @@ export default function LoginForm({destinoGestion=false}:{destinoGestion?:boolea
 
       if (destinoGestion) { router.push('/gestion'); router.refresh(); return; }
       const { data: profile } = await withTimeout(supabase.from('profiles').select('role, juntas(subscription_plan)').eq('id', authData.user.id).single(), AUTH_REQUEST_TIMEOUT_MS);
-      if (!profile) {
-        const {data:mandates}=await withTimeout(supabase.rpc('my_junta_mandates'),AUTH_REQUEST_TIMEOUT_MS);
-        if(Array.isArray(mandates)&&mandates.length){router.push('/gestion');router.refresh();return;}
-      }
+      const {data:mandates}=await withTimeout(supabase.rpc('my_junta_mandates'),AUTH_REQUEST_TIMEOUT_MS);
+      if(Array.isArray(mandates)&&mandates.length){router.push('/gestion');router.refresh();return;}
+      if (!profile) { setError('Esta cuenta no tiene una afiliación activa. Consulta a tu junta.'); return; }
       const junta = Array.isArray(profile?.juntas) ? profile.juntas[0] : profile?.juntas;
       router.push(profile?.role === 'dirigente' && junta?.subscription_plan === 'web' ? '/mi-pagina' : '/inicio');
       router.refresh();

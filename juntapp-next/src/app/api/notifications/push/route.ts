@@ -4,12 +4,13 @@ import { z } from 'zod';
 import { rateLimit } from '@/lib/rate-limit';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { hasJuntaCapability } from '@/lib/junta-access';
+import { hasJuntaCapability, resolveJuntaAccess } from '@/lib/junta-access';
 import { publicAppUrl, sendEmailBestEffort } from '@/lib/email';
 import { dueReminderTemplate } from '@/lib/email-templates';
 import { processPendingPushJobs, queuePushNotification } from '@/lib/web-push';
 
 const notificationSchema = z.object({
+  juntaId: z.uuid().optional(),
   type: z.enum(['asamblea', 'votacion', 'cuota', 'seguridad', 'general']),
   title: z.string().trim().min(3).max(160),
   message: z.string().trim().min(3).max(500),
@@ -39,33 +40,28 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Datos inválidos', details: z.flattenError(parsed.error) }, { status: 400 });
   }
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('id, junta_id, juntas(name, monthly_due_amount)')
-    .eq('id', user.id)
-    .single();
-
-  if (!profile || !(await hasJuntaCapability(supabase, profile.junta_id, 'community.publish'))) {
+  const scope = await resolveJuntaAccess(supabase, 'community.publish', parsed.data.juntaId);
+  if (!scope) {
     return NextResponse.json({ error: 'Se requiere rol de dirigente' }, { status: 403 });
   }
 
-  if (parsed.data.onlyPending && !(await hasJuntaCapability(supabase, profile.junta_id, 'finance.read'))) {
+  if (parsed.data.onlyPending && !(await hasJuntaCapability(supabase, scope, 'finance.read'))) {
     return NextResponse.json({ error: 'Consultar el estado de cuotas requiere permiso de Tesorería.' }, { status: 403 });
   }
   const admin = createAdminClient(user.id);
   const { data: recipients, error: recipientsError } = await admin
     .from('profiles')
     .select('id, household_id, name, email')
-    .eq('junta_id', profile.junta_id).eq('membership_status', 'active');
+    .eq('junta_id', scope).eq('membership_status', 'active');
 
   if (recipientsError) {
     return NextResponse.json({ error: recipientsError.message }, { status: 500 });
   }
 
   const period = `${currentChileBillingPeriod()}-01`;
-  const { data: paidDues } = parsed.data.onlyPending ? await supabase.from('member_dues').select('household_id').eq('junta_id', profile.junta_id).eq('period', period).eq('status', 'paid') : { data: [] };
+  const { data: paidDues } = parsed.data.onlyPending ? await supabase.from('member_dues').select('household_id').eq('junta_id', scope).eq('period', period).eq('status', 'paid') : { data: [] };
   const paidHouseholdIds = new Set((paidDues ?? []).map((due) => due.household_id));
-  const pendingRecipients = (recipients ?? []).filter((recipient) => !parsed.data.onlyPending || !paidHouseholdIds.has(recipient.household_id));
+  const pendingRecipients = (recipients ?? []).filter((recipient) => !parsed.data.onlyPending || (recipient.household_id && !paidHouseholdIds.has(recipient.household_id)));
   const rows = pendingRecipients.map((recipient) => ({
     user_id: recipient.id,
     type: parsed.data.type,
@@ -82,20 +78,20 @@ export async function POST(request: Request) {
   }
 
   const push = await queuePushNotification({
-    juntaId: profile.junta_id,
+    juntaId: scope,
     eventKey: parsed.data.eventKey ?? `manual:${parsed.data.type}:${user.id}:${Date.now()}`,
     notificationType: parsed.data.type,
     recipientUserIds: rows.map((row) => row.user_id),
     title: parsed.data.title,
     message: parsed.data.message,
     action: parsed.data.action ?? '/inicio',
-    tag: `${parsed.data.type}:${profile.junta_id}`,
+    tag: `${parsed.data.type}:${scope}`,
     createdBy: user.id,
   });
   after(() => processPendingPushJobs(3));
 
   if (parsed.data.type === 'cuota' && parsed.data.onlyPending) {
-    const junta = Array.isArray(profile.juntas) ? profile.juntas[0] : profile.juntas;
+    const { data: junta } = await admin.from('juntas').select('name,monthly_due_amount').eq('id',scope).maybeSingle();
     const periodLabel = new Intl.DateTimeFormat('es-CL', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(period));
     const sentOn = new Date().toISOString().slice(0, 10);
     await Promise.all(pendingRecipients.map((recipient) => {

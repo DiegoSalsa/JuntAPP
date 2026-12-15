@@ -6,7 +6,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { rateLimit } from '@/lib/rate-limit';
 import { queuePushNotification } from '@/lib/web-push';
 
-const schema = z.object({ decision: z.enum(['approve', 'reject']), reason: z.string().trim().max(500).optional() })
+const schema = z.object({ juntaId: z.uuid().optional(), decision: z.enum(['approve', 'reject']), reason: z.string().trim().max(500).optional() })
   .refine((value) => value.decision === 'approve' || Boolean(value.reason), { message: 'Indica el motivo del rechazo.' });
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -18,7 +18,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!(await rateLimit(`poll-proposal-review:${user.id}`, 20, 60_000)).allowed) return NextResponse.json({ error: 'Espera antes de revisar otra propuesta.' }, { status: 429 });
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'La decisión no es válida.' }, { status: 400 });
-  const junta = await resolveJuntaAccess(supabase, user.id, 'community.moderate');
+  const junta = await resolveJuntaAccess(supabase, 'community.moderate', parsed.data.juntaId);
   if (!junta) return NextResponse.json({ error: 'Solo la directiva puede revisar propuestas.' }, { status: 403 });
   if (parsed.data.decision === 'approve' && !(await hasJuntaCapability(supabase, junta, 'community.publish'))) {
     return NextResponse.json({ error: 'Publicar consultas requiere un permiso adicional.' }, { status: 403 });

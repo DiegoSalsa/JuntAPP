@@ -3,24 +3,26 @@ import { z } from 'zod';
 import { rateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
-import { hasJuntaCapability } from '@/lib/junta-access';
+import { resolveJuntaAccess } from '@/lib/junta-access';
 import { retryPushNotificationJob } from '@/lib/web-push';
 
-async function currentProfile() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return null;
-  const { data: profile } = await supabase.from('profiles').select('id, junta_id').eq('id', user.id).single();
-  return profile && { ...profile, canPublish: await hasJuntaCapability(supabase, profile.junta_id, 'community.publish') };
+async function session(){
+  const supabase=await createClient();
+  const {data:{user}}=await supabase.auth.getUser();
+  return user?{supabase,user}:null;
 }
 
-export async function GET() {
-  const profile = await currentProfile();
-  if (!profile) return NextResponse.json({ error: 'No autorizado.' }, { status: 401 });
+export async function GET(request:Request) {
+  const authenticated=await session();
+  if(!authenticated)return NextResponse.json({error:'No autorizado.'},{status:401});
+  const {supabase,user}=authenticated;
+  const requested=new URL(request.url).searchParams.get('junta');
+  if(requested&&!z.uuid().safeParse(requested).success)return NextResponse.json({error:'Junta inválida.'},{status:400});
+  const scope=await resolveJuntaAccess(supabase,'community.publish',requested??undefined);
   const admin = createAdminClient();
   const [{ data: personalDevices }, { data: personalSubscriptions }] = await Promise.all([
-    admin.from('app_devices').select('installation_status, notifications_enabled').eq('user_id', profile.id),
-    admin.from('push_subscriptions').select('id, last_success_at, failure_count').eq('user_id', profile.id),
+    admin.from('app_devices').select('installation_status, notifications_enabled').eq('user_id', user.id),
+    admin.from('push_subscriptions').select('id, last_success_at, failure_count').eq('user_id', user.id),
   ]);
   const response: Record<string, unknown> = {
     personal: {
@@ -30,16 +32,16 @@ export async function GET() {
       notificationsEnabled: Boolean(personalSubscriptions?.length),
     },
   };
-  if (!profile.canPublish) return NextResponse.json(response);
+  if (!scope) return NextResponse.json(response);
 
-  const { data: members } = await admin.from('profiles').select('id').eq('junta_id', profile.junta_id);
+  const { data: members } = await admin.from('profiles').select('id').eq('junta_id', scope);
   const memberIds = (members ?? []).map((member) => member.id);
   const [devicesResult, subscriptionsResult, jobsResult] = await Promise.all([
     memberIds.length ? admin.from('app_devices').select('user_id, installation_status, notifications_enabled').in('user_id', memberIds) : Promise.resolve({ data: [] }),
     memberIds.length ? admin.from('push_subscriptions').select('user_id, last_success_at, failure_count').in('user_id', memberIds) : Promise.resolve({ data: [] }),
     admin.from('push_notification_jobs')
       .select('id, title, status, recipient_count, subscription_count, delivered_count, failed_count, attempts, last_error, created_at')
-      .eq('junta_id', profile.junta_id)
+      .eq('junta_id', scope)
       .order('created_at', { ascending: false })
       .limit(10),
   ]);
@@ -58,16 +60,18 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const profile = await currentProfile();
-  if (!profile) return NextResponse.json({ error: 'No autorizado.' }, { status: 401 });
-  if (!profile.canPublish) return NextResponse.json({ error: 'Solo la directiva puede reintentar envíos.' }, { status: 403 });
-  if (!(await rateLimit(`push-retry:${profile.id}`, 10, 60_000)).allowed) {
+  const authenticated=await session();
+  if(!authenticated)return NextResponse.json({error:'No autorizado.'},{status:401});
+  const {supabase,user}=authenticated;
+  if (!(await rateLimit(`push-retry:${user.id}`, 10, 60_000)).allowed) {
     return NextResponse.json({ error: 'Espera un momento antes de reintentar.' }, { status: 429 });
   }
-  const parsed = z.object({ jobId: z.uuid() }).safeParse(await request.json().catch(() => null));
+  const parsed = z.object({ jobId: z.uuid(), juntaId: z.uuid().optional() }).safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Envío inválido.' }, { status: 400 });
+  const scope=await resolveJuntaAccess(supabase,'community.publish',parsed.data.juntaId);
+  if(!scope)return NextResponse.json({error:'Selecciona una junta con acceso a los envíos.'},{status:403});
   try {
-    const job = await retryPushNotificationJob(parsed.data.jobId, profile.junta_id);
+    const job = await retryPushNotificationJob(parsed.data.jobId, scope);
     return NextResponse.json({ job });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'No fue posible reintentar.' }, { status: 400 });

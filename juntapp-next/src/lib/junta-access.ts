@@ -9,13 +9,11 @@ export async function hasJuntaCapability(client: UserClient, junta: string, capa
   return data === true;
 }
 
-/** Old callers use their profile's preferred junta. Account-only callers must have an unambiguous match. */
-export async function resolveJuntaAccess(client: UserClient, userId: string, capability: string, explicit?: string) {
+/** Older links may omit the junta only when the user administers a single organization. */
+export async function resolveJuntaAccess(client: UserClient, capability: string, explicit?: string) {
+  if (explicit) return await hasJuntaCapability(client, explicit, capability) ? explicit : null;
   const { data, error } = await client.rpc('my_junta_mandates');
   if (error) return null;
-  const allowed = ((data ?? []) as Access[]).filter((row) => row.capabilities.includes(capability));
-  if (explicit) return allowed.find((row) => row.junta_id === explicit)?.junta_id ?? null;
-  const { data: profile } = await client.from('profiles').select('junta_id').eq('id', userId).maybeSingle();
-  if (profile) return allowed.find((row) => row.junta_id === profile.junta_id)?.junta_id ?? null;
-  return allowed.length === 1 ? allowed[0].junta_id : null;
+  const mandates = (data ?? []) as Access[];
+  return mandates.length === 1 && mandates[0].capabilities.includes(capability) ? mandates[0].junta_id : null;
 }

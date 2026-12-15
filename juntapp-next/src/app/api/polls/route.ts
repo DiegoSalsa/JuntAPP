@@ -20,7 +20,7 @@ export async function POST(request: Request) {
   if (!(await rateLimit(`poll-publish:${user.id}`, 10, 60_000)).allowed) return NextResponse.json({ error: 'Espera antes de publicar otra consulta.' }, { status: 429 });
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Revisa el título, contexto y alternativas.' }, { status: 400 });
-  const junta = await resolveJuntaAccess(supabase, user.id, 'community.publish', parsed.data.juntaId);
+  const junta = await resolveJuntaAccess(supabase, 'community.publish', parsed.data.juntaId);
   if (!junta) return NextResponse.json({ error: 'Solo la directiva puede publicar consultas.' }, { status: 403 });
   const admin = createAdminClient();
   const { data: activePoll } = await admin.from('polls').select('id').eq('junta_id', junta).eq('active', true).maybeSingle();

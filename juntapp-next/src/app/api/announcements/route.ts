@@ -22,7 +22,7 @@ export async function POST(request: Request) {
   }
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Revisa la categoría, título y mensaje.' }, { status: 400 });
-  const junta = await resolveJuntaAccess(supabase, user.id, 'community.publish', parsed.data.juntaId);
+  const junta = await resolveJuntaAccess(supabase, 'community.publish', parsed.data.juntaId);
   if (!junta) return NextResponse.json({ error: 'Solo la directiva puede publicar.' }, { status: 403 });
   const { data: profile } = await supabase.from('profiles').select('name').eq('id', user.id).eq('junta_id', junta).maybeSingle();
 

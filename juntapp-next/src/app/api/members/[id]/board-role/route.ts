@@ -20,7 +20,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const parsed = boardRoleUpdateSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Selecciona un cargo válido de directiva.' }, { status: 400 });
 
-  const junta = await resolveJuntaAccess(supabase, user.id, 'mandates.manage', parsed.data.juntaId);
+  const junta = await resolveJuntaAccess(supabase, 'mandates.manage', parsed.data.juntaId);
   if (!junta) return NextResponse.json({ error: 'Solo Presidencia puede administrar cargos.' }, { status: 403 });
   const { data: candidates, error: candidatesError } = await supabase.rpc('junta_mandate_candidates', { p_junta: junta });
   if (candidatesError) return NextResponse.json({ error: 'No pudimos verificar la cuenta.' }, { status: 403 });

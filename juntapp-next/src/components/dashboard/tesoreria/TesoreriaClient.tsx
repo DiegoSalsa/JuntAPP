@@ -142,7 +142,7 @@ export default function TesoreriaClient({ transactions, transactionSummary, mont
     if (dueAmountSaving) return;
     setDueAmountSaving(true); setMercadoPagoMessage('Guardando…');
     try {
-      const response = await fetch('/api/dues/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount: dueAmount }) });
+      const response = await fetch('/api/dues/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount: dueAmount,juntaId:junta.id }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? 'No fue posible actualizar el monto.');
       const effectiveMonth = new Intl.DateTimeFormat('es-CL', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(result.effectiveFrom ?? `${currentChileBillingPeriod()}-01`));
@@ -151,12 +151,12 @@ export default function TesoreriaClient({ transactions, transactionSummary, mont
     } catch (error) { setMercadoPagoMessage(error instanceof Error ? error.message : 'No fue posible guardar. Revisa tu conexión y vuelve a intentarlo.'); }
     finally { setDueAmountSaving(false); }
   }
-  async function disconnectMercadoPago() { if (!confirm('¿Desconectar la cuenta de Mercado Pago? Los vecinos no podrán iniciar nuevos pagos hasta volver a conectarla.')) return; setMercadoPagoMessage('Desconectando…'); const response = await fetch('/api/mercadopago/connect/disconnect', { method: 'POST' }); const result = await response.json(); setMercadoPagoMessage(response.ok ? 'Cuenta desconectada.' : (result.error ?? 'No fue posible desconectar la cuenta.')); if (response.ok) router.refresh(); }
+  async function disconnectMercadoPago() { if (!confirm('¿Desconectar la cuenta de Mercado Pago? Los vecinos no podrán iniciar nuevos pagos hasta volver a conectarla.')) return; setMercadoPagoMessage('Desconectando…'); const response = await fetch('/api/mercadopago/connect/disconnect?junta='+junta.id, { method: 'POST' }); const result = await response.json(); setMercadoPagoMessage(response.ok ? 'Cuenta desconectada.' : (result.error ?? 'No fue posible desconectar la cuenta.')); if (response.ok) router.refresh(); }
   async function sendReminders() { setReminderMessage('Enviando…'); const response = await fetch('/api/notifications/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'cuota', title: 'Recordatorio de Cuota Social', message: 'Tu cuota social se encuentra pendiente. Ingresa a JuntAPP para pagar de forma segura con Mercado Pago.', action: '/tesoreria', onlyPending: true }) }); const result = await response.json(); setReminderMessage(response.ok ? `Avisos enviados a ${result.delivered} socios pendientes.` : (result.error ?? 'No fue posible enviar los avisos.')); }
   async function syncMercadoPago() {
     setSyncLoading(true);
     setSyncMessage('Consultando movimientos verificados…');
-    const response = await fetch('/api/treasury/mercadopago/sync', { method: 'POST' });
+    const response = await fetch('/api/treasury/mercadopago/sync?junta='+junta.id, { method: 'POST' });
     const result = await response.json();
     if (!response.ok) setSyncMessage(result.error ?? 'No fue posible sincronizar Mercado Pago.');
     else if (result.imported > 0) setSyncMessage(`Sincronización completa: ${result.imported} movimientos conciliados.`);
@@ -210,7 +210,7 @@ export default function TesoreriaClient({ transactions, transactionSummary, mont
         {syncMessage && <span className="form-help">{syncMessage}</span>}
       </div>
       <div className="board-position-control">
-        {canConnectMercadoPago && !mercadoPagoConnection.connected && mercadoPagoConnection.oauthConfigured && <a className="btn btn-primary" href="/api/mercadopago/connect">Conectar Mercado Pago</a>}
+        {canConnectMercadoPago && !mercadoPagoConnection.connected && mercadoPagoConnection.oauthConfigured && <a className="btn btn-primary" href={'/api/mercadopago/connect?junta='+junta.id}>Conectar Mercado Pago</a>}
         {canConnectMercadoPago && !mercadoPagoConnection.connected && !mercadoPagoConnection.oauthConfigured && <span className="form-help">Falta configurar Client ID y Client Secret de la aplicación Mercado Pago.</span>}
         {canEditDueAmount && mercadoPagoConnection.connected && <button type="button" className="btn btn-primary btn-block" disabled={syncLoading} onClick={() => void syncMercadoPago()}>{syncLoading ? 'Sincronizando…' : 'Sincronizar movimientos'}</button>}
         {canConnectMercadoPago && mercadoPagoConnection.connected && <button type="button" className="btn btn-secondary danger-action" onClick={() => void disconnectMercadoPago()}>Desconectar cuenta</button>}

@@ -8,6 +8,7 @@ import { membershipInviteTemplate, membershipRejectedTemplate } from '@/lib/emai
 import { resolveJuntaAccess } from '@/lib/junta-access';
 
 const decisionSchema = z.object({
+  juntaId: z.uuid().optional(),
   decision: z.enum(['approve', 'reject']),
   reason: z.string().trim().max(500).optional(),
 }).refine((value) => value.decision === 'approve' || Boolean(value.reason), { message: 'Indica el motivo del rechazo.' });
@@ -22,7 +23,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const parsed = decisionSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'La decisión o su motivo no son válidos.' }, { status: 400 });
   const admin = createAdminClient(user.id);
-  const scope = await resolveJuntaAccess(supabase, user.id, 'membership.review');
+  const scope = await resolveJuntaAccess(supabase, 'membership.review', parsed.data.juntaId);
   if (!scope) return NextResponse.json({ error: 'No tienes permiso para resolver solicitudes.' }, { status: 403 });
   const { data: application } = await admin.from('membership_applications').select('*, juntas(invite_code, name)').eq('id', applicationId).eq('junta_id', scope).maybeSingle();
   if (!application) return NextResponse.json({ error: 'Solicitud no encontrada.' }, { status: 404 });
