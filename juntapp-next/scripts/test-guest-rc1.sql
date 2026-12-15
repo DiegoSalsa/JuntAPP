@@ -50,8 +50,10 @@ BEGIN
     OR EXISTS(SELECT 1 FROM public.guest_claim_reconciliation(6)) OR public.guest_finish_reconciliation(checkout_id,gen_random_uuid(),'verified') THEN
     RAISE EXCEPTION 'Worker scope, concurrent claims or lease identity failed';
   END IF;
-  IF NOT public.guest_finish_reconciliation(checkout_id,lease,'provider_error') OR EXISTS(SELECT 1 FROM public.guest_claim_reconciliation(6))
-    OR NOT EXISTS(SELECT 1 FROM juntapp_private.guest_reconciliation_jobs q
+  IF NOT public.guest_finish_reconciliation(checkout_id,lease,'provider_error') THEN
+    RAISE EXCEPTION 'The worker could not complete its lease';
+  END IF;
+  IF EXISTS(SELECT 1 FROM public.guest_claim_reconciliation(6)) OR NOT EXISTS(SELECT 1 FROM juntapp_private.guest_reconciliation_jobs q
       WHERE q.operation=checkout_id AND outcome='provider_error' AND failures=1 AND due_at>=now()+interval '5 minutes') THEN
     RAISE EXCEPTION 'The job did not persist a bounded retry after the provider error';
   END IF;
@@ -62,8 +64,10 @@ BEGIN
   END IF;
 
   PERFORM public.guest_record_mp_observation(checkout_id,scope,821557,'821557001','approved',amount,'CLP',false,approved_at,0,approved_at);
-  IF NOT public.guest_create_receipt_download(slug,receipt,checkout_id,download)
-    OR public.guest_read_receipt_download(slug,download)->>'operation' IS DISTINCT FROM checkout_id::text
+  IF NOT public.guest_create_receipt_download(slug,receipt,checkout_id,download) THEN
+    RAISE EXCEPTION 'The approved receipt could not issue a scoped download';
+  END IF;
+  IF public.guest_read_receipt_download(slug,download)->>'operation' IS DISTINCT FROM checkout_id::text
     OR public.guest_read_receipt_download('due-test-junta-dos',download) IS NOT NULL
     OR public.guest_checkout_status(slug,download,checkout_id) IS NOT NULL
     OR public.guest_create_receipt_download(slug,download,checkout_id,repeat('d',64)) THEN
@@ -97,6 +101,11 @@ VALUES ('11111111-1111-4111-8111-111111111111',821557,decode('00','hex'));
 DO $$
 DECLARE slug constant text:='due-test-junta';
 DECLARE scope constant uuid:='11111111-1111-4111-8111-111111111111';
+DECLARE visitor constant text:=repeat('d',64);
+DECLARE receipt constant text:=repeat('e',64);
+DECLARE periods date[]:=ARRAY[(date_trunc('month',now() AT TIME ZONE 'America/Santiago')+interval '1 month')::date];
+DECLARE amount bigint;
+DECLARE checkout_id uuid;
 BEGIN
   IF public.guest_payment_portal(slug,'mp_live',821557) IS NOT NULL
     OR public.guest_payment_portal(slug,'mp_sandbox',821557) IS NOT NULL
@@ -109,10 +118,23 @@ BEGIN
     OR public.guest_payment_portal(slug,'mp_live',333) IS NOT NULL THEN
     RAISE EXCEPTION 'Tenant activation did not require the correct connected merchant';
   END IF;
+  PERFORM public.open_pay_address(slug,'Pasaje RC 17',visitor);
+  amount:=(public.pay_pass_quote(slug,visitor,periods)->>'amount')::bigint;
+  checkout_id:=(public.guest_reserve_checkout(slug,visitor,receipt,periods,amount,'mp_live',821557)->>'operation')::uuid;
+  PERFORM public.guest_mp_claim(slug,receipt,checkout_id,821557);
   UPDATE juntapp_private.guest_live_merchants SET accept_new=false WHERE junta_id=scope;
   IF public.guest_payment_portal(slug,'mp_live',821557) IS NOT NULL
     OR public.guest_payment_portal(slug,'mp_live',821557,false) IS NULL THEN
     RAISE EXCEPTION 'Pausing checkout also paused valid in-flight reconciliation';
+  END IF;
+  BEGIN
+    PERFORM public.guest_record_mp_observation(checkout_id,scope,821557,'821557002','approved',amount,'CLP',false,now(),0,now());
+    RAISE EXCEPTION 'A sandbox event was accepted for a live reservation';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  IF NOT public.guest_record_mp_observation(checkout_id,scope,821557,'821557002','approved',amount,'CLP',true,now(),0,now())
+    OR public.guest_checkout_status(slug,receipt,checkout_id)->>'state' IS DISTINCT FROM 'approved' THEN
+    RAISE EXCEPTION 'A verified live observation failed with new checkouts paused';
   END IF;
   DELETE FROM public.mercadopago_junta_accounts WHERE junta_id=scope;
   IF public.guest_payment_portal(slug,'mp_live',821557,false) IS NOT NULL THEN

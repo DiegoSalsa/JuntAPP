@@ -107,6 +107,10 @@ try{
   await manager.getByText(/Revertido por el movimiento/).waitFor();
   await manager.screenshot({path:resolve(output,'tesoreria-reversa-adjunto.png'),fullPage:true});
 
+  await manager.getByRole('link',{name:'Conciliación de invitados',exact:true}).click();
+  await manager.getByRole('heading',{name:'Operaciones por revisar'}).waitFor();
+  await manager.getByText('No hay excepciones de pagos invitados.').waitFor();
+
   await manager.getByRole('link',{name:'Rendiciones',exact:true}).click();
   await manager.getByText('Preparar rendición',{exact:true}).click();
   await manager.getByLabel('Título').fill('Rendición del ensayo '+suffix);
@@ -139,6 +143,16 @@ try{
   await publicPage.goto(portal+'#actividades');
   await publicPage.getByRole('heading',{name:activityTitle}).waitFor();
   await publicPage.screenshot({path:resolve(output,'actividad-portal.png'),fullPage:true});
+  await manager.getByRole('link',{name:'Nuevo contenido'}).click();
+  const benefitTitle='Beneficio vecinal de ensayo '+suffix;
+  await activity.getByLabel('Sección').selectOption('benefit');
+  await activity.getByLabel('Título').fill(benefitTitle);
+  await activity.getByLabel('Descripción').fill('Beneficio sintético para validar el portal vecinal.');
+  await activity.getByLabel('Publicar en el portal público').check();
+  await activity.getByRole('button',{name:'Guardar contenido'}).click();
+  await manager.getByRole('row').filter({hasText:benefitTitle}).getByText('Publicado',{exact:true}).waitFor();
+  await publicPage.reload();
+  await publicPage.getByRole('heading',{name:benefitTitle}).waitFor();
 
   const address='Pasaje Presupuesto '+(suffix%100000);
   result(await admin.from('households').insert({junta_id:org.junta_id,address,normalized_address:address.toLowerCase()}));
@@ -162,4 +176,4 @@ try{
   if(delegate) result(await president.rpc('change_junta_mandate',{p_junta:org.junta_id,p_account:delegate,p_position:'dirigente'}));
   await browser.close();
 }
-console.log('OPERATIONAL_PILOT_UI=PASSED profile-free rates, private Storage, publishing and withdrawal, accounting reversal, draft reporting, communications, public activities and durable rejected-attempt budget.');
+console.log('OPERATIONAL_PILOT_UI=PASSED profile-free rates, private Storage, publication and withdrawal, cash reversal, drafts, reconciliation, communications, public activities and benefits, durable rejected-attempt budget.');
