@@ -183,7 +183,7 @@ export default function PayDemo({ slug, provider }: { slug: string; provider?: G
       const url=URL.createObjectURL(await response.blob());
       const anchor=document.createElement('a');
       anchor.href=url;
-      anchor.download='comprobante-juntapp.html';
+      anchor.download='comprobante-juntapp.pdf';
       anchor.click();
       setTimeout(()=>URL.revokeObjectURL(url),2_000);
     });

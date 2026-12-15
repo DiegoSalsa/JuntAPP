@@ -268,9 +268,12 @@ export async function reconcileGuestFromBrowser(portal: Portal, scope: ReceiptSc
 }
 
 export async function reconcileGuestQueue() {
-  const totals = { checked: 0, verified: 0, waiting: 0, issues: 0, leaseLost: 0 };
+  const sandbox=sandboxEnvironment();
+  const live=liveEnvironment();
+  const enabled=!!live||!!(sandbox&&await guestOnlinePortal(sandbox.slug,false,'mp_sandbox'));
+  const totals = { enabled, checked: 0, verified: 0, waiting: 0, issues: 0, leaseLost: 0 };
   // In RC1 a missing sandbox setup must never trigger requests toward any merchant.
-  if (process.env.JUNTAPP_DEPLOYMENT_ENV !== 'staging' && !liveEnvironment()) return totals;
+  if (process.env.JUNTAPP_DEPLOYMENT_ENV!=='staging'&&!live) return totals;
   const client = createAdminClient();
   const { data, error } = await client.rpc('guest_claim_reconciliation', { p_limit: 6 });
   if (error) throw new Error('No fue posible reservar los lotes de conciliación de invitados.');

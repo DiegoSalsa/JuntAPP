@@ -53,6 +53,9 @@ BEGIN
   IF NOT public.guest_finish_reconciliation(checkout_id,lease,'provider_error') THEN
     RAISE EXCEPTION 'The worker could not complete its lease';
   END IF;
+  IF (public.guest_reconciliation_health()->>'retrying')::int<>1 THEN
+    RAISE EXCEPTION 'Pending retry was missing from reconciliation health';
+  END IF;
   IF EXISTS(SELECT 1 FROM public.guest_claim_reconciliation(6)) OR NOT EXISTS(SELECT 1 FROM juntapp_private.guest_reconciliation_jobs q
       WHERE q.operation=checkout_id AND outcome='provider_error' AND failures=1 AND due_at>=now()+interval '5 minutes') THEN
     RAISE EXCEPTION 'The job did not persist a bounded retry after the provider error';
@@ -73,10 +76,19 @@ BEGIN
     OR public.guest_create_receipt_download(slug,download,checkout_id,repeat('d',64)) THEN
     RAISE EXCEPTION 'The recovery link was not isolated to one receipt';
   END IF;
+  IF public.guest_receipt_document(slug,checkout_id,receipt,NULL)->>'address' IS DISTINCT FROM 'Pasaje RC 17'
+    OR public.guest_receipt_document(slug,NULL,NULL,download)->>'junta' IS NULL
+    OR public.guest_checkout_status(slug,receipt,checkout_id) ? 'address'
+    OR public.guest_receipt_document('due-test-junta-dos',NULL,NULL,download) IS NOT NULL
+    OR public.guest_receipt_document(slug,checkout_id,NULL,download) IS NOT NULL THEN
+    RAISE EXCEPTION 'Receipt metadata was missing or leaked outside the download scope';
+  END IF;
   PERFORM public.guest_record_mp_observation(checkout_id,scope,821557,'821557001','approved',amount,'CLP',false,approved_at,100,approved_at+interval '1 minute');
   PERFORM public.guest_record_mp_observation(checkout_id,scope,821557,'821557001','approved',amount,'CLP',false,approved_at,0,approved_at);
   IF public.guest_checkout_status(slug,receipt,checkout_id)->>'state' IS DISTINCT FROM 'review'
     OR public.guest_read_receipt_download(slug,download) IS NOT NULL
+    OR public.guest_receipt_document(slug,NULL,NULL,download) IS NOT NULL
+    OR (public.guest_reconciliation_health()->>'financialExceptions')::int<>1
     OR public.guest_checkout_status(slug,receipt,checkout_id)->>'receipt' IS NOT NULL THEN
     RAISE EXCEPTION 'An approved batch hid its partial refund or disclosed a stale receipt';
   END IF;

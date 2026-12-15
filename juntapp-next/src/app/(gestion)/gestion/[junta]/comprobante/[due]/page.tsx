@@ -23,7 +23,10 @@ export default async function ReceiptPage({ params }: {params:Promise<{junta:str
   const simulated = doc.provider_reference?.startsWith('sandbox-juntapp-');
   const date = new Intl.DateTimeFormat('es-CL',{dateStyle:'long',timeStyle:'short',timeZone:'America/Santiago'}).format(new Date(doc.paid_at));
   return <main className="g-chooser pilot-receipt"><BrandLogo className="g-chooser-logo" />
-    <div className="g-tools-actions pilot-no-print"><Link href={'/gestion/'+junta+'?s=cuotas'}>Volver a Tesorería</Link>{!doc.guest_review&&<PrintReceipt/>}</div>
+    <div className="g-tools-actions pilot-no-print"><Link href={'/gestion/'+junta+'?s=cuotas'}>Volver a Tesorería</Link>{!doc.guest_review&&<>
+      <a className="g-button g-secondary" href={'/api/gestion/comprobante?'+new URLSearchParams({junta,due})}>Descargar comprobante</a>
+      <PrintReceipt/>
+    </>}</div>
     <section className="g-surface g-record">
       <div className="g-surface-head"><h1>{doc.guest_review?'Operación en revisión':'Comprobante de cuota'}</h1></div>
       {doc.guest_review&&<p role="status">Este movimiento tiene una diferencia del proveedor. <Link href={'/gestion/'+junta+'?s=cuotas&vista=conciliacion'}>Abrir conciliación</Link></p>}

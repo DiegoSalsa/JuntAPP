@@ -21,6 +21,7 @@ DECLARE
     'guest_finish_reconciliation(uuid,uuid,text)', 'guest_create_receipt_download(text,text,uuid,text)',
     'guest_read_receipt_download(text,text)',
     'guest_settlement_is_guest(uuid,text,text)',
+    'guest_receipt_document(text,uuid,text,text)', 'guest_reconciliation_health()',
     'guest_due_result(text,text,uuid,text)',
     'open_pay_address(text,text,text)',
     'create_due_payment_batch(uuid,uuid,date[],text,uuid)',

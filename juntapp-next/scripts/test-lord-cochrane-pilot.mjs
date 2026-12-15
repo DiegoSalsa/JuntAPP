@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import readWorkbook from 'read-excel-file/node';
@@ -227,6 +227,13 @@ try {
   await page.getByRole('heading',{name:'Comprobante de cuota'}).waitFor();
   await page.getByText(match.address,{exact:true}).waitFor();
   await page.getByRole('button',{name:'Imprimir o guardar PDF'}).waitFor();
+  const download=await page.getByRole('link',{name:'Descargar comprobante'}).getAttribute('href');
+  const pdf=await page.request.get(origin.origin+download);
+  assert.equal(pdf.status(),200);
+  assert.equal(pdf.headers()['content-type'],'application/pdf');
+  const bytes=await pdf.body();
+  assert.equal(bytes.subarray(0,8).toString('ascii'),'%PDF-1.7');
+  await writeFile(resolve(artifacts,'comprobante-tesoreria.pdf'),bytes);
   await page.screenshot({path:resolve(artifacts,'04-comprobante-acreditado.png')});
 
   const firstHome=homes.find(home=>home.address==='Calle Ficticia 01 101');

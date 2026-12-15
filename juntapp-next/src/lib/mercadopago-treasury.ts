@@ -150,22 +150,39 @@ async function harvestPendingReports(juntaId: string, accessToken: string) {
 
   let imported = 0;
   let pending = 0;
+  let failedReports = 0;
   for (const run of pendingRuns ?? []) {
-    if (!run.provider_task_id) continue;
+    const updateRun = async (values: Record<string, string | number | null>) => {
+      const { error } = await admin.from('treasury_sync_runs').update(values).eq('id', run.id);
+      if (error) throw new Error(error.message);
+    };
+    const failRun = async (errorMessage: string) => {
+      await updateRun({ status: 'failed', error_message: errorMessage });
+      failedReports += 1;
+    };
+
+    if (!run.provider_task_id) {
+      await failRun('Falta la referencia del reporte.');
+      continue;
+    }
     const taskResponse = await mercadoPagoRequest(accessToken, `${REPORT_API}/task/${encodeURIComponent(run.provider_task_id)}`);
-    const task = await taskResponse.json().catch(() => ({})) as SettlementReportTask;
+    const task = await taskResponse.json().catch(() => null) as SettlementReportTask | null;
     if (!taskResponse.ok) {
-      await admin.from('treasury_sync_runs').update({ status: 'failed', error_message: task.message ?? `HTTP ${taskResponse.status}` }).eq('id', run.id);
+      await failRun(task?.message ?? `HTTP ${taskResponse.status}`);
       continue;
     }
 
-    const status = task.status?.toLowerCase() ?? 'pending';
+    if (!task || (typeof task.status !== 'string' && typeof task.file_name !== 'string')) {
+      await failRun('Mercado Pago devolvió un reporte sin estado ni archivo.');
+      continue;
+    }
+    const status = typeof task.status === 'string' ? task.status.toLowerCase() : 'pending';
     if (!task.file_name) {
       if (['failed', 'error', 'deleted'].includes(status)) {
-        await admin.from('treasury_sync_runs').update({ status: 'failed', error_message: task.message ?? `Reporte ${status}` }).eq('id', run.id);
+        await failRun(task.message ?? `Reporte ${status}`);
       } else {
         pending += 1;
-        await admin.from('treasury_sync_runs').update({ status: 'processing' }).eq('id', run.id);
+        await updateRun({ status: 'processing' });
       }
       continue;
     }
@@ -173,26 +190,26 @@ async function harvestPendingReports(juntaId: string, accessToken: string) {
     const fileResponse = await mercadoPagoRequest(accessToken, `${REPORT_API}/${encodeURIComponent(task.file_name)}`);
     if (!fileResponse.ok) {
       const detail = await fileResponse.text();
-      await admin.from('treasury_sync_runs').update({ status: 'failed', error_message: detail || `HTTP ${fileResponse.status}` }).eq('id', run.id);
+      await failRun(detail || `HTTP ${fileResponse.status}`);
       continue;
     }
     const rows = parseSettlementReport(await fileResponse.text());
     const runImported = await importSettlementRows(juntaId, rows);
     imported += runImported;
-    await admin.from('treasury_sync_runs').update({
+    await updateRun({
       status: 'completed',
       imported_count: runImported,
       file_name: task.file_name,
       error_message: null,
       completed_at: new Date().toISOString(),
-    }).eq('id', run.id);
+    });
   }
-  return { imported, pending };
+  return { imported, pending, failedReports };
 }
 
 async function requestSettlementReport(juntaId: string, accessToken: string) {
   const admin = createAdminClient();
-  const { data: active } = await admin
+  const { data: active, error: activeError } = await admin
     .from('treasury_sync_runs')
     .select('id')
     .eq('junta_id', juntaId)
@@ -200,9 +217,10 @@ async function requestSettlementReport(juntaId: string, accessToken: string) {
     .in('status', ['pending', 'processing'])
     .limit(1)
     .maybeSingle();
+  if (activeError) throw new Error(activeError.message);
   if (active) return false;
 
-  const { data: latest } = await admin
+  const { data: latest, error: latestError } = await admin
     .from('treasury_sync_runs')
     .select('period_end')
     .eq('junta_id', juntaId)
@@ -211,6 +229,7 @@ async function requestSettlementReport(juntaId: string, accessToken: string) {
     .order('period_end', { ascending: false })
     .limit(1)
     .maybeSingle();
+  if (latestError) throw new Error(latestError.message);
   const end = new Date();
   const fallbackStart = new Date(end.getTime() - 31 * 24 * 60 * 60 * 1000);
   const previousEnd = latest?.period_end ? new Date(latest.period_end) : fallbackStart;

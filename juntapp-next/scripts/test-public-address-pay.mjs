@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium, webkit, devices } from 'playwright-core';
 import { createClient } from '@supabase/supabase-js';
@@ -66,8 +66,12 @@ async function browse(browser, options, home, screenshot) {
   const file=await page.getByRole('link',{name:'Descargar comprobante'}).getAttribute('href');
   const download=await context.request.get(app.origin+file);
   assert.equal(download.status(),200);
-  assert.match(download.headers()['content-disposition'],/^attachment; filename="comprobante-juntapp-/);
-  assert.match(await download.text(),/Monto acreditado/);
+  assert.equal(download.headers()['content-type'],'application/pdf');
+  assert.match(download.headers()['content-disposition'],/^attachment; filename="comprobante-juntapp-[\da-f-]+\.pdf"$/);
+  const pdf=await download.body();
+  assert.equal(pdf.subarray(0,8).toString('ascii'),'%PDF-1.7');
+  assert.match(download.headers()['cache-control'],/no-store/);
+  if(screenshot) await writeFile(resolve(output,'comprobante-invitado.pdf'),pdf);
   await page.getByRole('button',{name:'Obtener enlace privado'}).click();
   const link=page.getByRole('textbox',{name:/Enlace privado de este comprobante/});
   await link.waitFor();
@@ -81,7 +85,7 @@ async function browse(browser, options, home, screenshot) {
   assert.equal((await recover(other)).status(),404);
   const recoveredFile=await recover(tenant);
   assert.equal(recoveredFile.status(),200);
-  assert.equal(await recoveredFile.text(),await download.text());
+  assert.deepEqual(await recoveredFile.body(),pdf);
   const linkPage=await anonymous.newPage();
   await linkPage.goto(recoveryURL.href);
   await linkPage.getByRole('heading',{name:'Recuperar comprobante'}).waitFor();

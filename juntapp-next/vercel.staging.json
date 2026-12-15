@@ -1,0 +1,14 @@
+{
+  "git": {
+    "deploymentEnabled": {
+      "fix/auditoria-integral-juntapp-diciembre": false,
+      "feature/juntapp-2.0": false
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/treasury-reconciliation?scope=guest",
+      "schedule": "*/5 * * * *"
+    }
+  ]
+}
