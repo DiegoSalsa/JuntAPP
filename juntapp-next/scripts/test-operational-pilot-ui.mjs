@@ -125,6 +125,21 @@ try{
   await manager.getByRole('heading',{name:'Comunicado de ensayo '+suffix}).waitFor();
   await manager.screenshot({path:resolve(output,'comunicaciones.png'),fullPage:true});
 
+  await manager.getByRole('link',{name:'Actividades y beneficios del portal'}).click();
+  await manager.getByRole('link',{name:'Nuevo contenido'}).click();
+  const activityTitle='Jornada vecinal de ensayo '+suffix;
+  const activity=manager.locator('form').filter({has:manager.getByRole('button',{name:'Guardar contenido'})});
+  await activity.getByLabel('Sección').selectOption('activity');
+  await activity.getByLabel('Título').fill(activityTitle);
+  await activity.getByLabel('Descripción').fill('Actividad sintética para validar la agenda del portal.');
+  await activity.getByLabel('Publicar en el portal público').check();
+  await activity.getByRole('button',{name:'Guardar contenido'}).click();
+  await manager.getByRole('row').filter({hasText:activityTitle}).getByText('Publicado',{exact:true}).waitFor();
+  await publicPage.reload();
+  await publicPage.goto(portal+'#actividades');
+  await publicPage.getByRole('heading',{name:activityTitle}).waitFor();
+  await publicPage.screenshot({path:resolve(output,'actividad-portal.png'),fullPage:true});
+
   const address='Pasaje Presupuesto '+(suffix%100000);
   result(await admin.from('households').insert({junta_id:org.junta_id,address,normalized_address:address.toLowerCase()}));
   const post=(operation,data)=>visitor.request.post(app.origin+'/api/cuotas-demo',{
@@ -147,4 +162,4 @@ try{
   if(delegate) result(await president.rpc('change_junta_mandate',{p_junta:org.junta_id,p_account:delegate,p_position:'dirigente'}));
   await browser.close();
 }
-console.log('OPERATIONAL_PILOT_UI=PASSED profile-free rates, private Storage, publishing and withdrawal, accounting reversal, draft reporting, communications and durable rejected-attempt budget.');
+console.log('OPERATIONAL_PILOT_UI=PASSED profile-free rates, private Storage, publishing and withdrawal, accounting reversal, draft reporting, communications, public activities and durable rejected-attempt budget.');
