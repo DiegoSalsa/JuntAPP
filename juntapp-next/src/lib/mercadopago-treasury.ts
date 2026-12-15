@@ -66,6 +66,22 @@ async function importSettlementRows(juntaId: string, rows: SettlementRow[]) {
       is_immutable: true,
     };
 
+    // Guest refunds are applied once by the receipt engine. Partial debits and disputes stay in its exception list.
+    if (!movement.externalReference || movement.externalReference.startsWith('juntapp-guest-')) {
+      const {data:guest,error}=await admin.rpc('guest_settlement_is_guest',{
+        p_junta:juntaId,p_payment:movement.sourceId,p_reference:movement.externalReference || null,
+      });
+      if(error) throw new Error('No fue posible identificar el origen de la liquidación.');
+      if(guest && movement.accountingKind!=='transfer') {
+        if(providerOperationType==='payment') {
+          const {error:upsertError}=await admin.rpc('upsert_mercadopago_operation',{p_values:transactionValues});
+          if(upsertError) throw new Error('El ingreso de la liquidación no coincide con la cuota invitada.');
+          imported++;
+        }
+        continue;
+      }
+    }
+
     const { data: existing } = await admin
       .from('transactions')
       .select('id')

@@ -1,6 +1,8 @@
 \set ON_ERROR_STOP on
 BEGIN;
 SELECT set_config('request.jwt.claim.role','service_role',true);
+INSERT INTO juntapp_private.guest_test_installation
+  SELECT system_identifier::text,current_database(),'local' FROM pg_control_system();
 -- Use the existing disposable financial fixture plus a new household.
 INSERT INTO public.households(id,junta_id,address,normalized_address,created_at)
 VALUES ('1eb2f1ad-8eaa-452b-8fe1-ce77634c90ab','11111111-1111-4111-8111-111111111111','Pasaje de la Prueba 842','pasaje de la prueba 842',now());

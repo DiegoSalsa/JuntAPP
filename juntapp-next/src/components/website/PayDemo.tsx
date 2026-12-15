@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import type { GuestProvider } from '@/lib/guest-mp';
 
 type Calendar = { address: string; mode: 'current' | 'pending'; firstPeriod: string; lastPeriod: string; currentPeriod: string; selection?: string };
 type Result = {
@@ -30,7 +31,7 @@ function calendarOptions({ firstPeriod, lastPeriod }: Calendar) {
   return result;
 }
 
-export default function PayDemo({ slug, sandbox = false }: { slug: string; sandbox?: boolean }) {
+export default function PayDemo({ slug, provider }: { slug: string; provider?: GuestProvider }) {
   const [code, setCode] = useState('');
   const [addressQuery, setAddressQuery] = useState('');
   const [search, setSearch] = useState<{ query: string; addresses: string[]; error?: string } | null>(null);
@@ -38,6 +39,8 @@ export default function PayDemo({ slug, sandbox = false }: { slug: string; sandb
   const [periods, setPeriods] = useState<string[]>([]);
   const [amount, setAmount] = useState<number | null>(null);
   const [result, setResult] = useState<Result | null>(null);
+  const [receiptToken,setReceiptToken]=useState('');
+  const [recoveryLink,setRecoveryLink]=useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
@@ -52,7 +55,9 @@ export default function PayDemo({ slug, sandbox = false }: { slug: string; sandb
       const fragment = location.hash.slice(1);
       if (!fragment) return;
       history.replaceState(null, '', location.pathname + location.search);
-      setCode(fragment);
+      const receiptMatch=/^comprobante=([a-zA-Z0-9_-]{43})$/.exec(fragment);
+      setReceiptToken(receiptMatch?.[1]??'');
+      setCode(receiptMatch?'':fragment);
       setCalendar(null);
       setResult(null);
       setAmount(null);
@@ -62,6 +67,7 @@ export default function PayDemo({ slug, sandbox = false }: { slug: string; sandb
       if (location.hash) { consumeFragment(); return; }
       const suffix = '?slug=' + encodeURIComponent(slug);
       const fromProvider = new URL(location.href).searchParams.get('operacion');
+      if (fromProvider) history.replaceState(null,'',location.pathname);
       const reference = fromProvider ?? sessionStorage.getItem(storageKey);
       const mode = reference ? '&operation=' + encodeURIComponent(reference)
         : sessionStorage.getItem(storageKey + ':dismissed') ? '' : '&recover=1';
@@ -74,7 +80,6 @@ export default function PayDemo({ slug, sandbox = false }: { slug: string; sandb
         setResult(data);
         sessionStorage.setItem(storageKey, data.operation);
         if (fromProvider) {
-          history.replaceState(null, '', location.pathname);
           const verified = await paymentRequest<Result>(slug, { operation: 'reconcile', reference: data.operation }, controller.signal).catch(() => null);
           if (verified && !controller.signal.aborted) setResult(verified);
         }
@@ -93,7 +98,7 @@ export default function PayDemo({ slug, sandbox = false }: { slug: string; sandb
   }, [slug, storageKey]);
 
   useEffect(() => {
-    if (!validSearch || calendar || code || result) return;
+    if (!provider || !validSearch || calendar || code || result || receiptToken) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
@@ -106,7 +111,7 @@ export default function PayDemo({ slug, sandbox = false }: { slug: string; sandb
       }
     }, 300);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [slug, term, validSearch, calendar, code, result]);
+  }, [slug, term, validSearch, calendar, code, result,provider,receiptToken]);
 
   async function run(operation: () => Promise<void>) {
     setBusy(true);
@@ -140,6 +145,7 @@ export default function PayDemo({ slug, sandbox = false }: { slug: string; sandb
       setResult(null);
       setAmount(null);
       setCode('');
+      setRecoveryLink('');
       setAddressQuery('');
       setSearch(null);
     });
@@ -159,8 +165,40 @@ export default function PayDemo({ slug, sandbox = false }: { slug: string; sandb
     });
   }
 
-  const showAddress = !calendar && !code && !result;
+  function saveRecoveryLink() {
+    return run(async()=>{
+      const response=await fetch('/api/cuotas-demo/comprobante',{method:'POST',headers:{'content-type':'application/json'},
+        body:JSON.stringify({action:'issue',slug,operation:result?.operation})});
+      if(!response.ok) throw new Error('No pudimos preparar el enlace del comprobante.');
+      const {token}=await response.json() as {token:string};
+      setRecoveryLink(location.origin+location.pathname+'#comprobante='+token);
+    });
+  }
+
+  function recoverDownload() {
+    return run(async()=>{
+      const response=await fetch('/api/cuotas-demo/comprobante',{method:'POST',headers:{'content-type':'application/json'},
+        body:JSON.stringify({action:'recover',slug,token:receiptToken})});
+      if(!response.ok) throw new Error('El enlace del comprobante venció, fue reemplazado o el pago está en revisión.');
+      const url=URL.createObjectURL(await response.blob());
+      const anchor=document.createElement('a');
+      anchor.href=url;
+      anchor.download='comprobante-juntapp.html';
+      anchor.click();
+      setTimeout(()=>URL.revokeObjectURL(url),2_000);
+    });
+  }
+
+  const showAddress = provider && !calendar && !code && !result && !receiptToken;
+  const currentProvider=result?.provider??provider;
+  const online=currentProvider==='mp_sandbox'||currentProvider==='mp_live';
+  const live=currentProvider==='mp_live';
   return <div className="pay-flow">
+
+    {receiptToken&&<section><h2>Recuperar comprobante</h2>
+      <button type="button" disabled={busy} onClick={()=>void recoverDownload()}>Descargar comprobante</button>
+    </section>}
+    {ready&&!provider&&!result&&!receiptToken&&<p>El pago en línea aún no está habilitado para esta junta.</p>}
     {showAddress && <section aria-labelledby="address-title" className="pay-address">
       <h2 id="address-title">Elige tu domicilio</h2>
       <form onSubmit={(event) => {
@@ -185,11 +223,11 @@ export default function PayDemo({ slug, sandbox = false }: { slug: string; sandb
         </button></li>)}
       </ul>}
     </section>}
-    {code && !result && <section>
+    {provider && code && !result && <section>
       <button type="button" disabled={busy} onClick={() => void chooseAddress()}>Usar dirección del enlace</button>
       <button type="button" className="pay-text-button" disabled={busy} onClick={() => void reset()}>Buscar por dirección</button>
     </section>}
-    {calendar && !result && <section>
+    {provider && calendar && !result && !receiptToken && <section>
       <div className="pay-selection"><h2>{calendar.address}</h2>
         <button type="button" className="pay-text-button" disabled={busy} onClick={() => void reset()}>Cambiar domicilio</button>
       </div>
@@ -213,36 +251,41 @@ export default function PayDemo({ slug, sandbox = false }: { slug: string; sandb
         setAmount(quote.amount);
       })}>Ver monto</button> : <>
         <div className="pay-total"><span>Total de {periods.length === 1 ? 'la cuota' : 'las cuotas'}</span><strong>{currency.format(amount)}</strong></div>
-        <button type="button" disabled={busy} onClick={() => void reserve()}>{sandbox?'Preparar pago con Mercado Pago':'Continuar al pago de prueba'}</button>
+        <button type="button" disabled={busy} onClick={() => void reserve()}>{online?'Preparar pago con Mercado Pago':'Continuar al pago de prueba'}</button>
       </>}
     </section>}
     {result && <section>
-      <h2>Pago de prueba</h2>
+      <h2>{live?'Pago de cuotas':'Pago de prueba'}</h2>
       <div className="pay-total"><span>Monto</span><strong>{currency.format(result.amount)}</strong></div>
-      {(result.provider==='mp_sandbox' || sandbox) && ['pending','preference_created'].includes(result.state) &&
+      {provider && online && ['pending','preference_created'].includes(result.state) &&
         <button type="button" disabled={busy} onClick={() => void run(async () => {
           const next = await paymentRequest<{ checkout: string }>(slug, { operation: 'checkout', reference: result.operation });
           location.assign(next.checkout);
         })}>Abrir Mercado Pago</button>}
-      {(result.provider==='mp_sandbox' || sandbox) && ['preference_created','processing','pending','expired','review'].includes(result.state) &&
+      {online && ['preference_created','processing','pending','expired','review'].includes(result.state) &&
         <button type="button" className="pay-text-button" disabled={busy} onClick={() => void run(async () => {
           setResult(await paymentRequest<Result>(slug, { operation: 'reconcile', reference: result.operation }));
         })}>Consultar estado</button>}
-      {(!sandbox && result.provider!=='mp_sandbox') && result.state === 'pending' && <button type="button" disabled={busy} onClick={() => void run(async () => {
+      {provider==='simulated' && !online && result.state === 'pending' && <button type="button" disabled={busy} onClick={() => void run(async () => {
         setResult(await paymentRequest<Result>(slug, { operation: 'confirm', reference: result.operation }));
       })}>Confirmar con el proveedor simulado</button>}
       {result.receipt && <div role="status" className="pay-success">
-        <h3>Comprobante de prueba</h3>
-        <p>{sandbox?'Pago de prueba confirmado por Mercado Pago':'Pago simulado acreditado'} por {currency.format(result.receipt.amount)}.</p>
+        <h3>{live?'Comprobante de pago':'Comprobante de prueba'}</h3>
+        <p>{online?(live?'Pago confirmado por Mercado Pago':'Pago de prueba confirmado por Mercado Pago'):'Pago simulado acreditado'} por {currency.format(result.receipt.amount)}.</p>
         <p>{result.receipt.periods.map(monthLabel).join(', ')}</p>
         <p>Referencia {result.receipt.reference}</p>
         <button type="button" className="pay-text-button" onClick={() => window.print()}>Imprimir comprobante</button>
+        <a className="pay-text-button" href={'/api/cuotas-demo/comprobante?'+new URLSearchParams({slug,operacion:result.operation})}>Descargar comprobante</a>
+        {!recoveryLink&&<button type="button" className="pay-text-button" disabled={busy} onClick={()=>void saveRecoveryLink()}>Obtener enlace privado</button>}
+        {recoveryLink&&<label>Enlace privado de este comprobante · 90 días
+          <input readOnly value={recoveryLink} onFocus={event=>event.currentTarget.select()}/>
+        </label>}
       </div>}
       {!result.receipt && !['pending','preference_created'].includes(result.state) && <p role="status">
         {result.state==='processing'?'Mercado Pago aún está procesando el pago.':result.state==='refunded'?'Pago devuelto.':
           result.state==='review'?'La operación está en revisión.':'La operación no está disponible para pagar.'}
       </p>}
-      <button type="button" className="pay-text-button" disabled={busy} onClick={() => void reset()}>Pagar otro domicilio</button>
+      {provider&&<button type="button" className="pay-text-button" disabled={busy} onClick={() => void reset()}>Pagar otro domicilio</button>}
     </section>}
     {error && <p role="alert" className="pay-error">{error}</p>}
   </div>;

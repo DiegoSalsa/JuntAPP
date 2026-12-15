@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { approvedCheckoutUrl, checkoutPreference, guestPaymentReference, parseGuestPayment, parseGuestPreferences } from '../src/lib/guest-mp-contract.ts';
+import { createHmac } from 'node:crypto';
+import { approvedCheckoutUrl, checkoutPreference, guestPaymentReference, parseGuestPayment, parseGuestPreferences, verifiedGuestDelivery } from '../src/lib/guest-mp-contract.ts';
 
 const operation = 'f2c0837d-200c-4b95-b9de-d26aa3df72b8';
 const merchant = 815008;
@@ -11,6 +12,19 @@ const fixture = {
 assert.equal(parseGuestPayment(fixture, merchant, operation, fixture.id)?.operation, operation);
 assert.equal(parseGuestPayment({...fixture,status:'in_process',date_approved:null},merchant)?.status,'in_process');
 assert.equal(parseGuestPayment({...fixture,status:'refunded',transaction_amount_refunded:4500},merchant)?.status,'refunded');
+const live={...fixture,live_mode:true,date_last_updated:'2026-12-14T15:35:00-03:00'};
+assert.equal(parseGuestPayment(live,merchant,operation,fixture.id,true)?.live_mode,true);
+assert.equal(parseGuestPayment(fixture,merchant,operation,fixture.id,true),null);
+assert.equal(parseGuestPayment({...live,date_last_updated:null},merchant,operation,fixture.id,true),null);
+const timestamp=Date.parse(live.date_last_updated);
+const secret='solo-fixture-mercadopago-webhook';
+const request='fixture-id-1';
+const hmac=createHmac('sha256',secret).update(`id:${fixture.id};request-id:${request};ts:${timestamp};`).digest('hex');
+const signature=`ts=${timestamp},v1=${hmac}`;
+assert.equal(verifiedGuestDelivery(secret,fixture.id,request,signature,timestamp),true);
+assert.equal(verifiedGuestDelivery(secret,fixture.id,request+'2',signature,timestamp),false);
+assert.equal(verifiedGuestDelivery(secret,fixture.id,request,signature,timestamp+21*60_000),false);
+assert.equal(verifiedGuestDelivery(secret,fixture.id,request,signature+`,ts=${timestamp}`,timestamp),false);
 for (const altered of [
   { live_mode:true }, { collector_id:123 }, { currency_id:'USD' }, { date_approved:null },
   { external_reference:'juntapp-due-batch:'+operation }, { transaction_amount:0.1 },
@@ -31,10 +45,13 @@ assert.equal(parseGuestPreferences({ total: 1, elements: [{...preference, collec
 assert.deepEqual(checkout.items,[{id:'cuotas-vecinales',title:'Cuotas vecinales',quantity:1,currency_id:'CLP',unit_price:4500}]);
 assert.ok(Object.values(checkout.back_urls).every(url=>new URL(url).searchParams.get('operacion')===operation));
 assert.equal(checkout.notification_url,origin+'/api/webhooks/mercadopago-invitado');
+const checkoutLive=checkoutPreference({amount:4500,operation,slug:'junta-demo',origin,createdAt:fixture.date_approved,expiresAt:live.date_last_updated,live:true});
+assert.equal(new URL(checkoutLive.notification_url).searchParams.get('junta'),'junta-demo');
+assert.equal(new URL(checkoutLive.notification_url).searchParams.get('mode'),'live');
 assert.equal('payer' in checkout,false);
 assert.equal('metadata' in checkout,false);
 assert.equal(approvedCheckoutUrl('https://www.mercadopago.cl/checkout'),true);
 assert.equal(approvedCheckoutUrl('https://www.mercadopago.cl.attacker.invalid/checkout'),false);
 assert.equal(approvedCheckoutUrl('https://www.mercadopago.cl@otro.invalid'),false);
 assert.equal(approvedCheckoutUrl('http://www.mercadopago.cl/checkout'),false);
-console.log('GUEST_MP_CONTRACT=PASSED preferences, currency, merchant, test flag, reference, refund and callback privacy.');
+console.log('GUEST_MP_CONTRACT=PASSED sandbox and live preferences, merchant, mode, timestamps, refund and signed deliveries.');

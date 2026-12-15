@@ -29,6 +29,8 @@ jobs:
       - run: npm run test:dues
       - run: npm run test:due-rates
       - run: node scripts/test-guest-sandbox-contract.mjs
+      - run: node scripts/check-rc1-staging.mjs --fixture-only
+      - run: node scripts/compare-pilot-roster.mjs --fixture-only
       - run: npm run test:ux-ui-v2
       - run: npx playwright-core install --with-deps chromium webkit
       - run: npm run test:dues:ui

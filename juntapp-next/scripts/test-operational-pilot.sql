@@ -1,6 +1,8 @@
 \set ON_ERROR_STOP on
 BEGIN;
 SELECT set_config('request.jwt.claim.role','service_role',true);
+INSERT INTO juntapp_private.guest_test_installation
+  SELECT system_identifier::text,current_database(),'local' FROM pg_control_system();
 INSERT INTO public.households(id,junta_id,address,normalized_address,created_at)
 VALUES ('655c13e8-1e71-45a4-936a-d809d2b78cf4','11111111-1111-4111-8111-111111111111','Avenida Sandbox 39','avenida sandbox 39',now());
 UPDATE public.juntas SET subscription_plan='juntapp_web' WHERE id='11111111-1111-4111-8111-111111111111';

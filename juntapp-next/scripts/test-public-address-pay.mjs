@@ -63,6 +63,30 @@ async function browse(browser, options, home, screenshot) {
   await page.getByRole('heading', { name: 'Comprobante de prueba' }).waitFor();
   await page.reload();
   await page.getByRole('heading', { name: 'Comprobante de prueba' }).waitFor();
+  const file=await page.getByRole('link',{name:'Descargar comprobante'}).getAttribute('href');
+  const download=await context.request.get(app.origin+file);
+  assert.equal(download.status(),200);
+  assert.match(download.headers()['content-disposition'],/^attachment; filename="comprobante-juntapp-/);
+  assert.match(await download.text(),/Monto acreditado/);
+  await page.getByRole('button',{name:'Obtener enlace privado'}).click();
+  const link=page.getByRole('textbox',{name:/Enlace privado de este comprobante/});
+  await link.waitFor();
+  const recoveryURL=new URL(await link.inputValue());
+  const privateToken=new URLSearchParams(recoveryURL.hash.slice(1)).get('comprobante');
+  assert.match(privateToken,/^[a-zA-Z0-9_-]{43}$/);
+  const anonymous=await browser.newContext();
+  assert.equal((await anonymous.request.get(app.origin+file)).status(),404);
+  const recover=(slug)=>anonymous.request.post(endpoint+'/comprobante',{headers:{origin:app.origin},
+    data:{action:'recover',slug,token:privateToken}});
+  assert.equal((await recover(other)).status(),404);
+  const recoveredFile=await recover(tenant);
+  assert.equal(recoveredFile.status(),200);
+  assert.equal(await recoveredFile.text(),await download.text());
+  const linkPage=await anonymous.newPage();
+  await linkPage.goto(recoveryURL.href);
+  await linkPage.getByRole('heading',{name:'Recuperar comprobante'}).waitFor();
+  assert.equal(new URL(linkPage.url()).hash,'');
+  await anonymous.close();
   await page.screenshot({ path: resolve(output, screenshot ? 'pago-comprobante.png' : 'pago-movil-390.png'), fullPage: true });
 
   const dues = await admin.from('member_dues').select('status,profile_id,payment_batch_id').eq('household_id', home.id);

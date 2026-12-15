@@ -3,11 +3,13 @@ import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { rateLimit } from '@/lib/rate-limit';
+import { qrDemoSameOrigin } from '@/lib/junta-v2';
+import { guestLocalPortal } from '@/lib/guest-mp';
 
 const paymentSchema = z.object({ method: z.enum(['webpay', 'transfer', 'digital']) });
 
 export async function POST(request: Request) {
-  if (process.env.NODE_ENV !== 'development') {
+  if (process.env.NODE_ENV !== 'development' || !qrDemoSameOrigin(request)) {
     return NextResponse.json({ error: 'No encontrado' }, { status: 404 });
   }
 
@@ -22,6 +24,8 @@ export async function POST(request: Request) {
   if (profile.cuota_status === 'al_dia') return NextResponse.json({ error: 'Tu cuota ya está al día.' }, { status: 409 });
 
   const admin = createAdminClient();
+  const { data: junta } = await admin.from('juntas').select('slug').eq('id',profile.junta_id).maybeSingle();
+  if (!junta || !await guestLocalPortal(junta.slug,false)) return NextResponse.json({ error: 'No encontrado' },{ status: 404 });
   const methodNames = { webpay: 'Webpay Plus (simulación)', transfer: 'Transferencia (simulación)', digital: 'Pago móvil (simulación)' };
   const { data: transaction, error: transactionError } = await admin.from('transactions').insert({ junta_id: profile.junta_id, type: 'ingreso', description: `Pago Cuota Social — ${profile.name} — ${methodNames[parsed.data.method]}`, amount: 5000, date: new Date().toISOString().slice(0, 10), created_by: user.id }).select('id').single();
   if (transactionError) return NextResponse.json({ error: transactionError.message }, { status: 400 });

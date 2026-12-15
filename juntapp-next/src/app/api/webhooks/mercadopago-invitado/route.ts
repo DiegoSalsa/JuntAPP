@@ -1,33 +1,29 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { guestSandboxConfig, acceptGuestSandboxNotification } from '@/lib/guest-mp';
-import { providerPaymentId } from '@/lib/guest-mp-contract';
+import { acceptGuestProviderNotification,guestOnlinePortal,guestWebhookSecret,guestWebhookSlug } from '@/lib/guest-mp';
+import { verifiedGuestDelivery } from '@/lib/guest-mp-contract';
 
 export async function POST(request: Request) {
-  const config = guestSandboxConfig();
-  if (!config) return NextResponse.json({ error: 'Integración no disponible.' }, { status: 404 });
-  const query = new URL(request.url).searchParams;
-  const payment = providerPaymentId.safeParse(query.get('data.id'));
-  const requestId = request.headers.get('x-request-id');
-  const fields = Object.fromEntries((request.headers.get('x-signature') ?? '').split(',').map((part) => part.trim().split('=')));
-  const time = Number(fields.ts);
-  const timestamp = fields.ts?.length === 10 ? time * 1_000 : time;
-  if (!payment.success || !requestId || requestId.length > 128 || !/^\d{10}(?:\d{3})?$/.test(fields.ts ?? '') ||
-    !/^[0-9a-f]{64}$/i.test(fields.v1 ?? '') || Math.abs(Date.now() - timestamp) > 20 * 60_000) {
-    return NextResponse.json({ error: 'Notificación no válida.' }, { status: 401 });
+  const query=new URL(request.url).searchParams;
+  const live=query.get('mode')==='live';
+  const secret=guestWebhookSecret(live);
+  if(!secret) return NextResponse.json({error:'Integración no disponible.'},{status:404});
+  const id=query.get('data.id');
+  if(!id||!verifiedGuestDelivery(secret,id,request.headers.get('x-request-id'),request.headers.get('x-signature'))) {
+    return NextResponse.json({error:'Notificación no válida.'},{status:401});
   }
-  const manifest = 'id:' + payment.data + ';request-id:' + requestId + ';ts:' + fields.ts + ';';
-  const expected = createHmac('sha256', config.secret).update(manifest).digest();
-  if (!timingSafeEqual(expected, Buffer.from(fields.v1, 'hex'))) {
-    return NextResponse.json({ error: 'Notificación no válida.' }, { status: 401 });
+  const body=await request.json().catch(()=>null);
+  const topic=body?.type==='payment'?'payment':body?.type==='topic_chargebacks_wh'?'chargeback':null;
+  if(!topic || body?.live_mode!==live || (topic==='payment'&&body.data?.id!=null&&String(body.data.id)!==id)) {
+    return NextResponse.json({received:true});
   }
-  const body = await request.json().catch(() => null);
-  if (body?.type !== 'payment' || body?.live_mode !== false ||
-      (body.data?.id != null && String(body.data.id) !== payment.data)) return NextResponse.json({ received: true });
+  const slug=live?query.get('junta'):guestWebhookSlug();
+  if(!slug) return NextResponse.json({error:'Integración no disponible.'},{status:404});
   try {
-    await acceptGuestSandboxNotification(config, payment.data);
-    return NextResponse.json({ received: true });
+    const portal=await guestOnlinePortal(slug,false,live?'mp_live':'mp_sandbox');
+    if(!portal) return NextResponse.json({error:'Integración no disponible.'},{status:404});
+    await acceptGuestProviderNotification(portal,id,topic);
+    return NextResponse.json({received:true});
   } catch {
-    return NextResponse.json({ error: 'No pudimos verificar el pago.' }, { status: 503 });
+    return NextResponse.json({error:'No pudimos verificar el pago.'},{status:503});
   }
 }

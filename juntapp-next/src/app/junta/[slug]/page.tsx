@@ -6,8 +6,7 @@ import { assessCommunityIndexability } from '@/lib/seo/community-indexability';
 import { publicMetadata } from '@/lib/seo/metadata';
 import { COMMUNITY_SITE_INDEXING_ENABLED } from '@/lib/seo/site';
 import { createClient } from '@/lib/supabase/server';
-import { guestSandboxFor } from '@/lib/guest-mp';
-import { qrDemoEnabled } from '@/lib/junta-v2';
+import { guestLocalPortal,guestOnlinePortal } from '@/lib/guest-mp';
 import { normalizeWebsiteContent, normalizeWebsiteTheme, type WebsiteContent, type WebsiteTemplate, type WebsiteTheme } from '@/lib/website';
 import './portal.css';
 
@@ -38,10 +37,10 @@ export default async function PortalPage({params}:{params:Promise<{slug:string}>
   const page=await loadPublicWebsite(slug);
   if(!page)notFound();
   const client=await createClient();
-  const [content,documents,sandbox]=await Promise.all([
+  const [content,documents,demo,online]=await Promise.all([
     client.rpc('portal_public_entries',{p_slug:slug}),
     client.rpc('office_public_documents',{p_slug:slug}),
-    guestSandboxFor(slug),
+    guestLocalPortal(slug),guestOnlinePortal(slug),
   ]);
   if(content.error)throw new Error('No pudimos cargar las publicaciones de la junta.');
   const entries=[...(content.data??[]) as PortalEntry[],...(documents.data??[]).map((doc:{id:string;title:string;category:string}):PortalEntry=>({
@@ -51,5 +50,5 @@ export default async function PortalPage({params}:{params:Promise<{slug:string}>
   return <WebsiteRenderer name={page.name} template={page.template}
     content={normalizeWebsiteContent(page.content)} theme={normalizeWebsiteTheme(page.theme)}
     logo={page.logo_url} hero={page.hero_image_url} gallery={page.gallery??[]}
-    portal={{entries,paymentUrl:qrDemoEnabled()||sandbox?'/junta/'+slug+'/pagar':null}} />;
+    portal={{entries,paymentUrl:demo||online?'/junta/'+slug+'/pagar':null}} />;
 }

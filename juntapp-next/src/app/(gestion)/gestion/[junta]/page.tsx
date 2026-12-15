@@ -14,6 +14,7 @@ import PilotImport, { type Batch } from '@/components/gestion/PilotImport';
 import { adjustDueRate } from './office-actions';
 import OfficeDocuments from '@/components/gestion/OfficeDocuments';
 import OfficeReports from '@/components/gestion/OfficeReports';
+import GuestExceptions from '@/components/gestion/GuestExceptions';
 import AnnouncementComposer from '@/components/gestion/AnnouncementComposer';
 import Ledger from '@/components/gestion/Ledger';
 import { ledgerFilters } from '@/lib/junta-ledger';
@@ -91,12 +92,15 @@ export default async function GestionPage({params,searchParams}:{params:Promise<
     if (section==='cuotas') {
       const cash = query.vista === 'caja';
       const reports = query.vista === 'rendiciones';
+      const reconciliation=query.vista==='conciliacion';
       const movement = /^\d{1,15}$/.test(query.mov??'') ? Number(query.mov) : null;
       const nav = <nav aria-label="Vistas de Tesorería" className="g-tools-actions">
-        <Link className="g-button g-secondary" aria-current={!cash&&!reports ? 'page' : undefined} href={root+'?s=cuotas'}>Control de cuotas</Link>
+        <Link className="g-button g-secondary" aria-current={!cash&&!reports&&!reconciliation ? 'page' : undefined} href={root+'?s=cuotas'}>Control de cuotas</Link>
         <Link className="g-button g-secondary" aria-current={cash ? 'page' : undefined} href={root+'?s=cuotas&vista=caja'}>Libro de caja</Link>
         <Link className="g-button g-secondary" aria-current={reports ? 'page' : undefined} href={root+'?s=cuotas&vista=rendiciones'}>Rendiciones</Link>
+        <Link className="g-button g-secondary" aria-current={reconciliation ? 'page' : undefined} href={root+'?s=cuotas&vista=conciliacion'}>Conciliación de invitados</Link>
       </nav>;
+      if (reconciliation) return <>{nav}<GuestExceptions junta={junta}/></>;
       if (reports) return <>{nav}<OfficeReports junta={junta} id={selected} canWrite={has('finance.ledger')} canExport={has('finance.export')}/></>;
       if (cash) return <>{nav}<Ledger junta={junta} filters={ledgerFilters(query)}
         action={has('finance.ledger') ? saveLedgerMovement.bind(null,junta) : undefined} canExport={has('finance.export')}

@@ -63,6 +63,9 @@ try {
   const operational = run(['-v','ON_ERROR_STOP=1','-f',path.join(root,'scripts','test-operational-pilot.sql')],undefined,databaseUrl);
   assert.match(operational,/Operational directory, sandbox provider and office checks passed/);
   console.log('Operational directory, sandbox provider and office checks passed.');
+  const release = run(['-v','ON_ERROR_STOP=1','-f',path.join(root,'scripts','test-guest-rc1.sql')],undefined,databaseUrl);
+  assert.match(release,/RC1 lease and retry, financial exceptions, scoped receipt and provider isolation checks passed/);
+  console.log('RC1 lease and retry, financial exceptions, scoped receipt and provider isolation checks passed.');
   console.log('DUE_TEST_DB_RESULT=PASSED isolated_database=true');
 } finally {
   run(['-v', 'ON_ERROR_STOP=1', '-c', `DROP DATABASE IF EXISTS "${dbName}"`]);

@@ -1,11 +1,18 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { syncMercadoPagoTreasury } from '@/lib/mercadopago-treasury';
+import { reconcileGuestQueue } from '@/lib/guest-mp';
 
 export async function GET(request: Request) {
   const cronSecret = process.env.CRON_SECRET;
   if (!cronSecret || request.headers.get('authorization') !== `Bearer ${cronSecret}`) {
     return NextResponse.json({ error: 'No autorizado.' }, { status: 401 });
+  }
+
+  const guest = reconcileGuestQueue().catch(() => null);
+  if (new URL(request.url).searchParams.get('scope') === 'guest') {
+    const summary = await guest;
+    return NextResponse.json({ ok: !!summary && summary.leaseLost === 0, guest: summary }, { status: summary ? 200 : 503 });
   }
 
   const { data: accounts, error } = await createAdminClient()
@@ -24,5 +31,6 @@ export async function GET(request: Request) {
       results.errors.push(`${account.junta_id}: ${syncError instanceof Error ? syncError.message : 'error desconocido'}`);
     }
   }
-  return NextResponse.json({ ok: results.errors.length === 0, ...results });
+  const summary=await guest;
+  return NextResponse.json({ ok: results.errors.length === 0 && !!summary && summary.leaseLost === 0, ...results, guest:summary });
 }

@@ -5,7 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { rateLimit } from '@/lib/rate-limit';
 import { requestClientKey } from '@/lib/request-client-key';
 import { qrDemoEnabled, qrDemoSameOrigin } from '@/lib/junta-v2';
-import { guestSandboxConfig, guestSandboxFor, reconcileGuestSandbox, startGuestSandboxCheckout } from '@/lib/guest-mp';
+import { guestLocalPortal, guestOnlinePortal, reconcileGuestFromBrowser, startGuestProviderCheckout } from '@/lib/guest-mp';
 
 const headers = { 'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer' };
 const token = z.string().regex(/^[a-zA-Z0-9_-]{43}$/);
@@ -41,8 +41,6 @@ export async function GET(request: NextRequest) {
   const receipt = token.safeParse(request.cookies.get(recoveryCookie)?.value);
   const session = token.safeParse(request.cookies.get(selectionCookie)?.value);
   if (!route.success || (reference && !z.uuid().safeParse(reference).success)) return unavailable();
-  const config = guestSandboxConfig();
-  if (!qrDemoEnabled() && config?.slug !== route.data) return unavailable();
   if (!receipt.success && !session.success) return unavailable();
   const key = digest(receipt.data ?? session.data!);
   if (!(await rateLimit('guest:status:' + key, 30, 60_000)).allowed) return slowDown();
@@ -54,19 +52,19 @@ export async function GET(request: NextRequest) {
     if (reference || result.error) return unavailable();
   }
   if (!session.success || reference) return unavailable();
+  if (!await guestLocalPortal(route.data) && !await guestOnlinePortal(route.data)) return unavailable();
   const result = await client.rpc('pay_pass_quote', { p_slug: route.data, p_session: digest(session.data) });
   return result.error || !result.data ? unavailable() : NextResponse.json(result.data, { headers });
 }
 
 export async function POST(request: NextRequest) {
-  const local = qrDemoEnabled() && qrDemoSameOrigin(request);
-  const configured = guestSandboxConfig();
-  const sandboxOrigin = configured && request.headers.get('origin') === configured.origin;
-  if (!local && !sandboxOrigin) return unavailable();
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Campos de pago inválidos.' }, { status: 400, headers });
   const input = parsed.data;
-  const config = sandboxOrigin && configured.slug === input.slug ? configured : null;
+  const acceptNew = !['reset','reconcile','confirm'].includes(input.operation);
+  const local = qrDemoEnabled() && qrDemoSameOrigin(request) && await guestLocalPortal(input.slug,acceptNew);
+  const portal = local ? null : await guestOnlinePortal(input.slug,acceptNew);
+  const config = portal?.origin === request.headers.get('origin') ? portal : null;
   if (!local && !config) return unavailable();
   if (input.operation === 'reset') return setCookie(request, NextResponse.json({ ok: true }, { headers }), selectionCookie, '', 0);
 
@@ -109,10 +107,10 @@ export async function POST(request: NextRequest) {
       if (!config) return unavailable();
       try {
         if (input.operation === 'checkout') {
-          const checkout = await startGuestSandboxCheckout(config, args);
+          const checkout = await startGuestProviderCheckout(config, args);
           return checkout ? NextResponse.json({ checkout }, { headers }) : unavailable();
         }
-        await reconcileGuestSandbox(config, args);
+        await reconcileGuestFromBrowser(config, args);
       } catch {
         return NextResponse.json({ error: 'Mercado Pago aún no pudo verificar la operación. Puedes consultarla nuevamente.' }, { status: 409, headers });
       }
@@ -130,17 +128,15 @@ export async function POST(request: NextRequest) {
     const budget = await client.rpc('guest_consume_household_budget', args);
     if (budget.error || budget.data === null) return unavailable();
     if (budget.data !== true) return slowDown();
-    const eligible = config ? await guestSandboxFor(input.slug) : null;
-    if (!local && !eligible) return unavailable();
     const result = await client.rpc('guest_reserve_checkout', {
       ...args, p_receipt: digest(receipt.data), p_periods: input.periods, p_expected: input.amount,
-      p_provider: eligible ? 'mp_sandbox' : 'simulated', p_merchant: eligible?.merchant ?? null,
+      p_provider: config?.provider ?? 'simulated', p_merchant: config?.merchant ?? null,
     });
     if (result.error?.code === '22023' || result.error?.code === 'P0001') {
       return NextResponse.json({ error: result.error.code === '22023' ? result.error.message : 'La selección ya no está disponible.' }, { status: 409, headers });
     }
     if (result.error || !result.data) return unavailable();
-    const response = NextResponse.json({ ...result.data, provider: eligible ? 'mp_sandbox' : 'simulated' }, { headers });
+    const response = NextResponse.json({ ...result.data, provider: config?.provider ?? 'simulated' }, { headers });
     return setCookie(request, response, recoveryCookie, receipt.data, 90_000);
   }
   const result = await client.rpc('pay_pass_quote', { ...args, p_periods: input.periods });
